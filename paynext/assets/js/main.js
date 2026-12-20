@@ -2,8 +2,13 @@
   "use strict";
 
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var hasIO = "IntersectionObserver" in window;
+  var root = document.documentElement;
+  if (!reduceMotion && hasIO) root.classList.add("motion");
 
-  /* Cabecera: borde al desplazarse */
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* Cabecera: el cristal aparece al desplazarse */
   var header = document.querySelector("[data-header]");
   if (header) {
     var onScroll = function () { header.classList.toggle("is-scrolled", window.scrollY > 8); };
@@ -19,6 +24,8 @@
       toggle.setAttribute("aria-expanded", String(open));
       toggle.querySelector(".sr-only").textContent = open ? "Cerrar menú" : "Abrir menú";
       nav.classList.toggle("is-open", open);
+      if (open && header) header.classList.add("is-scrolled");
+      else if (header) header.classList.toggle("is-scrolled", window.scrollY > 8);
     };
     toggle.addEventListener("click", function () {
       setOpen(toggle.getAttribute("aria-expanded") !== "true");
@@ -34,7 +41,7 @@
     });
   }
 
-  /* Pestañas accesibles (métodos de pago y ejemplos de código) */
+  /* Pestañas accesibles */
   function initTabs(tabs, onChange) {
     if (!tabs.length) return;
     function select(tab, focus) {
@@ -60,7 +67,27 @@
     });
   }
 
-  initTabs(Array.prototype.slice.call(document.querySelectorAll("[data-tab]")));
+  /* Selector de método con indicador deslizante */
+  var methodTabs = Array.prototype.slice.call(document.querySelectorAll("[data-tab]"));
+  var switchEl = document.querySelector(".method-switch");
+  var thumb = null;
+  function moveThumb(tab) {
+    if (!thumb) return;
+    thumb.style.width = tab.offsetWidth + "px";
+    thumb.style.transform = "translateX(" + tab.offsetLeft + "px)";
+  }
+  if (switchEl && methodTabs.length) {
+    thumb = document.createElement("span");
+    thumb.className = "method-switch-thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    switchEl.prepend(thumb);
+    switchEl.classList.add("has-thumb");
+    var current = function () { return switchEl.querySelector('[aria-selected="true"]'); };
+    moveThumb(current());
+    window.addEventListener("resize", function () { moveThumb(current()); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { moveThumb(current()); });
+  }
+  initTabs(methodTabs, moveThumb);
 
   var copyBtn = document.querySelector("[data-copy]");
   initTabs(Array.prototype.slice.call(document.querySelectorAll("[data-code-tab]")), function () {
@@ -81,30 +108,186 @@
     });
   }
 
-  /* Registro de verificación: los datos se confirman uno a uno al entrar en pantalla */
-  var ledger = document.querySelector("[data-ledger]");
-  if (ledger && !reduceMotion && "IntersectionObserver" in window) {
-    var ticks = ledger.querySelectorAll(".tick");
-    var status = ledger.querySelector("[data-ledger-status]");
-    ledger.classList.add("is-pending");
-    status.textContent = "Verificando";
-    status.classList.replace("status-ok", "status-wait");
-
-    var run = function () {
-      ledger.classList.remove("is-pending");
-      ticks.forEach(function (t, i) {
-        t.style.transitionDelay = (300 + i * 260) + "ms";
+  /* Aparición al desplazarse */
+  if (!reduceMotion && hasIO) {
+    var groups = [
+      [".how-head h2, .how-head .method-switch", 0.08],
+      [".steps li", 0.1],
+      [".custody h2, .custody-lead, .flow", 0.1],
+      [".custody-points li", 0.12],
+      [".dev-copy > *", 0.06],
+      [".dev .code", 0],
+      [".pricing-grid > div > *", 0.08],
+      [".pricing-table tr", 0.07],
+      [".setup h2, .requirements > div", 0.08],
+      [".timeline li", 0.12],
+      [".faq h2, .faq details", 0.05],
+      [".closing h2, .closing-actions", 0.1]
+    ];
+    var revealIO = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add("is-in"); revealIO.unobserve(en.target); }
       });
-      setTimeout(function () {
-        status.textContent = "Aprobado";
-        status.classList.replace("status-wait", "status-ok");
-      }, 300 + ticks.length * 260 + 150);
+    }, { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
+
+    groups.forEach(function (g) {
+      document.querySelectorAll(g[0]).forEach(function (el, i, all) {
+        // El retardo se reinicia por contenedor para que cada bloque tenga su propio ritmo.
+        var siblings = Array.prototype.filter.call(all, function (o) { return o.parentNode === el.parentNode; });
+        el.style.setProperty("--d", (siblings.indexOf(el) * g[1]).toFixed(2) + "s");
+        el.setAttribute("data-reveal", "");
+        revealIO.observe(el);
+      });
+    });
+    document.querySelectorAll("[data-reveal]").forEach(function (el) {
+      if (!el.style.getPropertyValue("--d")) revealIO.observe(el);
+    });
+    var timeline = document.querySelector(".timeline");
+    if (timeline) revealIO.observe(timeline);
+  } else {
+    document.querySelectorAll(".steps li, .timeline").forEach(function (el) { el.classList.add("is-in"); });
+  }
+
+  /* Registros de verificación: los datos se confirman uno a uno */
+  if (!reduceMotion && hasIO) {
+    document.querySelectorAll("[data-ledger]").forEach(function (ledger) {
+      var ticks = ledger.querySelectorAll(".tick");
+      var status = ledger.querySelector("[data-ledger-status]");
+      ledger.classList.add("is-pending");
+      if (status) {
+        status.textContent = "Verificando";
+        status.classList.replace("status-ok", "status-wait");
+      }
+      var io = new IntersectionObserver(function (entries) {
+        if (!entries[0].isIntersecting) return;
+        io.disconnect();
+        ticks.forEach(function (t, i) { t.style.transitionDelay = (450 + i * 260) + "ms"; });
+        ledger.classList.remove("is-pending");
+        setTimeout(function () {
+          if (!status) return;
+          status.textContent = "Aprobado";
+          status.classList.replace("status-wait", "status-ok");
+        }, 450 + ticks.length * 260 + 150);
+      }, { threshold: 0.5 });
+      io.observe(ledger);
+    });
+  }
+
+  /* Escena del hero: cobro por API → verificación → notificación */
+  var stage = document.querySelector("[data-stage]");
+  if (stage) {
+    var payments = [
+      { method: "bank_transfer", amount: "1250.00", reference: "pedido-10482" },
+      { method: "binance_pay", amount: "85.00", reference: "pedido-10483" },
+      { method: "bank_transfer", amount: "320.00", reference: "pedido-10484" },
+      { method: "binance_pay", amount: "42.50", reference: "pedido-10485" },
+      { method: "bank_transfer", amount: "4800.00", reference: "pedido-10486" },
+      { method: "binance_pay", amount: "150.00", reference: "pedido-10487" }
+    ];
+    var stack = stage.querySelector("[data-stack]");
+    var pulse = stage.querySelector("[data-pulse]");
+    var fields = {};
+    stage.querySelectorAll("[data-k]").forEach(function (el) { fields[el.getAttribute("data-k")] = el; });
+    var sides = {};
+    stage.querySelectorAll("[data-side]").forEach(function (el) { sides[el.getAttribute("data-side")] = el; });
+    var icons = {};
+    stage.querySelectorAll("template[data-icon]").forEach(function (t) { icons[t.getAttribute("data-icon")] = t.innerHTML; });
+
+    var formatAmount = function (value) {
+      var parts = Number(value).toFixed(2).split(".");
+      return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + parts[1];
     };
 
-    var io = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting) { io.disconnect(); run(); }
-    }, { threshold: 0.5 });
-    io.observe(ledger);
+    var buildNote = function (p) {
+      var bank = p.method === "bank_transfer";
+      var el = document.createElement("div");
+      el.className = "note glass";
+      el.innerHTML =
+        '<span class="note-icon' + (bank ? "" : " note-icon-alt") + '">' + icons[p.method] + "</span>" +
+        '<span class="note-body"><span class="note-title">' +
+        (bank ? "Transferencia de " + formatAmount(p.amount) : "Binance Pay de " + formatAmount(p.amount) + " USDT") +
+        '</span><span class="note-chip">' +
+        (bank ? "Coincide con el aviso del banco" : "Order ID encontrado") +
+        "</span></span>";
+      return el;
+    };
+
+    var setPos = function (el, pos) { el.setAttribute("data-pos", pos); };
+
+    if (!reduceMotion && hasIO) {
+      var visible = false;
+      new IntersectionObserver(function (entries) { visible = entries[0].isIntersecting; }, { threshold: 0.1 }).observe(stage);
+      var gate = function () {
+        return new Promise(function (resolve) {
+          (function check() {
+            if (visible && !document.hidden) resolve();
+            else setTimeout(check, 250);
+          })();
+        });
+      };
+
+      var type = function (el, text) {
+        el.classList.add("is-typing");
+        el.textContent = "";
+        var i = 0;
+        return new Promise(function (resolve) {
+          (function step() {
+            el.textContent = text.slice(0, ++i);
+            if (i < text.length) setTimeout(step, 34);
+            else { el.classList.remove("is-typing"); resolve(); }
+          })();
+        });
+      };
+
+      // Estado inicial: dos avisos ya recibidos y el siguiente esperando debajo.
+      stack.innerHTML = "";
+      var idx = 0;
+      var older = buildNote(payments[payments.length - 2]); setPos(older, "1");
+      var latest = buildNote(payments[payments.length - 1]); setPos(latest, "0");
+      var upcoming = buildNote(payments[idx]); setPos(upcoming, "next");
+      stack.append(older, latest, upcoming);
+
+      var run = async function () {
+        await sleep(900);
+        for (;;) {
+          await gate();
+          var p = payments[idx];
+          await type(fields.method, p.method);
+          await type(fields.amount, p.amount);
+          await type(fields.reference, p.reference);
+          await sleep(250);
+          await gate();
+
+          pulse.classList.remove("is-on");
+          void pulse.offsetWidth;
+          pulse.classList.add("is-on");
+          await sleep(620);
+
+          var side = sides[p.method];
+          Object.keys(sides).forEach(function (k) { sides[k].classList.toggle("is-active", sides[k] === side); });
+          side.classList.remove("is-active"); void side.offsetWidth; side.classList.add("is-active");
+
+          // Desplaza la pila un puesto.
+          stack.querySelectorAll('[data-pos="2"]').forEach(function (n) {
+            setPos(n, "out");
+            setTimeout(function () { n.remove(); }, 900);
+          });
+          stack.querySelectorAll('[data-pos="1"]').forEach(function (n) { setPos(n, "2"); });
+          stack.querySelectorAll('[data-pos="0"]').forEach(function (n) { setPos(n, "1"); });
+          setPos(upcoming, "0");
+
+          idx = (idx + 1) % payments.length;
+          upcoming = buildNote(payments[idx]);
+          setPos(upcoming, "enter");
+          stack.append(upcoming);
+          void upcoming.offsetWidth;
+          setPos(upcoming, "next");
+
+          await sleep(2100);
+        }
+      };
+      run();
+    }
   }
 
   /* Año del pie */

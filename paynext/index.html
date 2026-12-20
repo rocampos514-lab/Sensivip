@@ -91,7 +91,7 @@
   <a class="skip" href="#contenido">Saltar al contenido</a>
 
   <header class="site-header" data-header>
-    <div class="wrap header-inner">
+    <div class="wrap"><div class="header-inner glass">
       <a class="brand" href="#" aria-label="Paynext, inicio">
         <img src="assets/img/logo-mark.svg" alt="" width="22" height="27">
         <span>paynext</span>
@@ -112,7 +112,7 @@
         <span class="nav-toggle-bar"></span>
         <span class="nav-toggle-bar"></span>
       </button>
-    </div>
+    </div></div>
   </header>
 
   <main id="contenido">
@@ -134,35 +134,39 @@
           </dl>
         </div>
 
-        <figure class="ledger" aria-label="Ejemplo de verificación de una transferencia bancaria" data-ledger>
-          <header class="ledger-head">
-            <div>
-              <span class="ledger-id">Verificación PN-48213</span>
-              <span class="ledger-meta">Transferencia bancaria · Pedido #10482</span>
+        <div class="stage" data-stage role="img" aria-label="Paynext recibe cada cobro por API, verifica el pago por transferencia bancaria o Binance Pay y avisa a tu sitio.">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <div class="stage-side stage-side-l" data-side="bank_transfer" aria-hidden="true">
+            <span class="stage-side-line"></span>
+            <span class="stage-side-badge glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></span>
+            <span class="stage-side-label">Banco</span>
+          </div>
+          <div class="stage-side stage-side-r" data-side="binance_pay" aria-hidden="true">
+            <span class="stage-side-line"></span>
+            <span class="stage-side-badge glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></span>
+            <span class="stage-side-label">Binance Pay</span>
+          </div>
+          <div class="stage-code" aria-hidden="true">
+<pre><span class="ln">1</span>{
+<span class="ln">2</span>  <span class="c-p">"method"</span>: <span class="c-s">"<span data-k="method">bank_transfer</span>"</span>,
+<span class="ln">3</span>  <span class="c-p">"amount"</span>: <span class="c-n">"<span data-k="amount">1250.00</span>"</span>,
+<span class="ln">4</span>  <span class="c-p">"reference"</span>: <span class="c-s">"<span data-k="reference">pedido-10482</span>"</span>
+<span class="ln">5</span>}</pre>
+          </div>
+          <div class="stage-rail" aria-hidden="true"><span class="stage-pulse" data-pulse></span></div>
+          <div class="stage-stack" data-stack aria-hidden="true">
+            <div class="note glass" data-pos="1">
+              <span class="note-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></span>
+              <span class="note-body"><span class="note-title">Transferencia de 320,00</span><span class="note-chip">Coincide con el aviso del banco</span></span>
             </div>
-            <span class="status status-ok" data-ledger-status>Aprobado</span>
-          </header>
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th scope="col">Dato</th>
-                <th scope="col">Aviso del banco</th>
-                <th scope="col">Comprobante</th>
-                <th scope="col"><span class="sr-only">Resultado</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Monto</th><td>1.250,00</td><td>1.250,00</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
-              <tr><th scope="row">Referencia</th><td class="mono">004718236</td><td class="mono">004718236</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
-              <tr><th scope="row">Fecha</th><td>18/12 · 14:32</td><td>18/12 · 14:32</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
-              <tr><th scope="row">Ordenante</th><td>M. Gutiérrez</td><td>María Gutiérrez</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
-            </tbody>
-          </table>
-          <footer class="ledger-foot">
-            <span class="mono">payment.approved</span>
-            <span>Webhook entregado a tu sitio</span>
-          </footer>
-        </figure>
+            <div class="note glass" data-pos="0">
+              <span class="note-icon note-icon-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></span>
+              <span class="note-body"><span class="note-title">Binance Pay de 85,00 USDT</span><span class="note-chip">Order ID encontrado</span></span>
+            </div>
+          </div>
+          <template data-icon="bank_transfer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></template>
+          <template data-icon="binance_pay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></template>
+        </div>
       </div>
     </section>
 
@@ -178,7 +182,38 @@
         </div>
 
         <div class="method-panel" role="tabpanel" id="panel-banco" aria-labelledby="tab-banco">
-          <p class="method-intro">Tu cliente transfiere como siempre. Paynext cruza dos fuentes independientes: lo que dice tu banco y lo que muestra el comprobante.</p>
+          <div class="method-aside">
+            <p class="method-intro">Tu cliente transfiere como siempre. Paynext cruza dos fuentes independientes: lo que dice tu banco y lo que muestra el comprobante.</p>
+            <figure class="ledger glass-panel" data-reveal aria-label="Verificación de una transferencia bancaria" data-ledger>
+              <header class="ledger-head">
+                <div>
+                  <span class="ledger-id">Verificación PN-48213</span>
+                  <span class="ledger-meta">Transferencia bancaria · Pedido #10482</span>
+                </div>
+                <span class="status status-ok" data-ledger-status>Aprobado</span>
+              </header>
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Dato</th>
+                    <th scope="col">Aviso del banco</th>
+                    <th scope="col">Comprobante</th>
+                    <th scope="col"><span class="sr-only">Resultado</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Monto</th><td>1.250,00</td><td>1.250,00</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Referencia</th><td class="mono">004718236</td><td class="mono">004718236</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Fecha</th><td>18/12 · 14:32</td><td>18/12 · 14:32</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Ordenante</th><td>M. Gutiérrez</td><td>María Gutiérrez</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                </tbody>
+              </table>
+              <footer class="ledger-foot">
+                <span class="mono">payment.approved</span>
+                <span>Webhook entregado a tu sitio</span>
+              </footer>
+        </figure>
+          </div>
           <ol class="steps">
             <li>
               <h3>El cliente transfiere a tu cuenta</h3>
@@ -200,7 +235,32 @@
         </div>
 
         <div class="method-panel" role="tabpanel" id="panel-binance" aria-labelledby="tab-binance" hidden>
-          <p class="method-intro">Sin cuenta Merchant. Basta con tu cuenta personal de Binance y una clave de API con permisos de solo lectura.</p>
+          <div class="method-aside">
+            <p class="method-intro">Sin cuenta Merchant. Basta con tu cuenta personal de Binance y una clave de API con permisos de solo lectura.</p>
+            <figure class="ledger glass-panel" aria-label="Verificación de un pago con Binance Pay" data-reveal data-ledger>
+              <header class="ledger-head">
+                <div>
+                  <span class="ledger-id">Verificación PN-48214</span>
+                  <span class="ledger-meta">Binance Pay · Pedido #10483</span>
+                </div>
+                <span class="status status-ok" data-ledger-status>Aprobado</span>
+              </header>
+              <table class="ledger-table ledger-table-2">
+                <thead>
+                  <tr><th scope="col">Dato</th><th scope="col">Historial de Binance</th><th scope="col"><span class="sr-only">Resultado</span></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Order ID</th><td class="mono">389214706655102</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Monto</th><td>85,00 USDT</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Estado</th><td>Completado</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                </tbody>
+              </table>
+              <footer class="ledger-foot">
+                <span class="mono">payment.approved</span>
+                <span>Webhook entregado a tu sitio</span>
+              </footer>
+            </figure>
+          </div>
           <ol class="steps">
             <li>
               <h3>El cliente paga con Binance Pay</h3>
@@ -232,8 +292,8 @@
         </div>
 
         <div class="flow" role="img" aria-label="El cliente paga directamente a la cuenta del comercio. Paynext solo tiene acceso de lectura para verificar.">
-          <div class="flow-node">Tu cliente</div>
-          <div class="flow-line flow-money"><span>Pago directo</span></div>
+          <div class="flow-node glass-dark">Tu cliente</div>
+          <div class="flow-line flow-money"><i class="flow-dot" aria-hidden="true"></i><span>Pago directo</span></div>
           <div class="flow-node flow-node-strong">Tu banco o<br>tu cuenta Binance</div>
           <div class="flow-read">
             <span class="flow-read-line"></span>
@@ -268,7 +328,7 @@
         </div>
 
         <div class="code" data-code>
-          <div class="code-tabs" role="tablist" aria-label="Ejemplos de integración">
+          <div class="code-tabs" role="tablist" aria-label="Integración">
             <button role="tab" id="code-tab-req" aria-controls="code-req" aria-selected="true" data-code-tab>Crear cobro</button>
             <button role="tab" id="code-tab-hook" aria-controls="code-hook" aria-selected="false" tabindex="-1" data-code-tab>Webhook</button>
             <button class="code-copy" type="button" data-copy>Copiar</button>
