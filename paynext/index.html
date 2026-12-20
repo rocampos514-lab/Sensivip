@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Paynext · Verificación automática de pagos por transferencia bancaria y Binance Pay</title>
+  <title>Paynext · Automatiza tus pagos sin intermediarios</title>
   <meta name="description" content="Paynext confirma automáticamente los pagos por transferencia bancaria y Binance Pay. Pasarela no custodial: el dinero llega directo a tu cuenta y solo pagas una tarifa por verificación. API y webhooks para tu sitio.">
   <meta name="theme-color" content="#024BE5">
   <meta name="robots" content="index, follow">
@@ -121,17 +121,12 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1>Cobra por transferencia y Binance&nbsp;Pay. Paynext confirma cada pago por ti.</h1>
-          <p class="lead">Comparamos el comprobante de tu cliente con la notificación de tu banco o con tu historial de Binance. Si todo coincide, el pedido se aprueba solo. El dinero nunca pasa por nosotros.</p>
+          <h1>Automatiza tus pagos sin intermediarios</h1>
+          <p class="lead">Automatiza pagos, gestiona y expande tu negocio con la plataforma más rápida, segura y transparente. Sin comisiones ocultas.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="/panel/registro">Crear cuenta de comercio</a>
-            <a class="btn btn-ghost" href="#como-funciona">Ver cómo funciona</a>
+            <a class="btn btn-ghost glass" href="#como-funciona">Ver cómo funciona</a>
           </div>
-          <dl class="hero-facts">
-            <div><dt>Fondos</dt><dd>Directo a tu cuenta</dd></div>
-            <div><dt>Costo</dt><dd>Tarifa por verificación</dd></div>
-            <div><dt>Integración</dt><dd>API REST y webhooks</dd></div>
-          </dl>
         </div>
 
         <div class="stage" data-stage role="img" aria-label="Paynext recibe cada cobro por API, verifica el pago por transferencia bancaria o Binance Pay y avisa a tu sitio.">
@@ -283,6 +278,41 @@
       </div>
     </section>
 
+    <!-- Verificación -->
+    <section class="verify" aria-labelledby="verify-title">
+      <div class="wrap verify-grid">
+        <div class="verify-copy">
+          <h2 id="verify-title">Cada dato se comprueba antes de aprobar.</h2>
+          <p>Paynext cruza lo que confirma tu banco o tu cuenta de Binance con lo que envía tu cliente. Solo cuando todo coincide, el pedido se aprueba en tu sitio.</p>
+        </div>
+
+        <div class="orbit" data-orbit>
+          <div class="orbit-chips" aria-hidden="true">
+              <span class="chip glass" data-chip data-caption="Tu cliente transfiere a tu cuenta. El dinero no pasa por Paynext."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg><span>Transferencia bancaria</span></span>
+              <span class="chip glass" data-chip data-caption="Leemos el correo que te envía tu banco y extraemos monto, referencia, fecha y ordenante."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 2v.4l8 5.1 8-5.1V7H4Zm16 2.8-8 5.1-8-5.1V17h16V9.8Z" fill="currentColor"/></svg><span>Aviso del banco</span></span>
+              <span class="chip glass" data-chip data-caption="Analizamos el comprobante que sube tu cliente y obtenemos los mismos datos para compararlos."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.8V9h5.2L13 3.8ZM8 13v2h8v-2H8Zm0 4v2h5v-2H8Z" fill="currentColor"/></svg><span>Comprobante</span></span>
+              <span class="chip glass" data-chip data-caption="Tu cliente paga directamente a tu cuenta de Binance e indica su Order ID."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg><span>Binance Pay</span></span>
+              <span class="chip glass" data-chip data-caption="Buscamos ese Order ID en tu historial con una clave de solo lectura y validamos el monto."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3 9.3 8H5v2h4l-.6 4H4v2h4.1L7.4 21h2l.7-5h4l-.7 5h2l.7-5H20v-2h-4l.6-4H21V8h-4.1l.7-5h-2l-.7 5h-4l.7-5h-2Zm1 7h4l-.6 4h-4l.6-4Z" fill="currentColor"/></svg><span>Order ID</span></span>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-core">
+            <img src="assets/img/logo-mark.svg" alt="" width="30" height="37">
+            <span>paynext</span>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-shield glass" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path class="shield-body" d="M12 2.5 4.5 5.5v6c0 4.6 3.2 8.6 7.5 10 4.3-1.4 7.5-5.4 7.5-10v-6L12 2.5Z"/><path class="shield-check" d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-dest glass">
+            <span class="orbit-dest-icon" aria-hidden="true"></span>
+            <span>Pedido aprobado en tu sitio</span>
+          </div>
+          <p class="orbit-caption" data-orbit-caption aria-live="polite">Tu cliente transfiere a tu cuenta. El dinero no pasa por Paynext.</p>
+        </div>
+      </div>
+    </section>
+
     <!-- No custodial -->
     <section class="custody" id="no-custodial" aria-labelledby="custody-title">
       <div class="wrap custody-grid">
@@ -327,6 +357,7 @@
           <p class="dev-note">Las claves de API y la URL del webhook se gestionan desde tu panel de comercio.</p>
         </div>
 
+        <div class="dev-visual">
         <div class="code" data-code>
           <div class="code-tabs" role="tablist" aria-label="Integración">
             <button role="tab" id="code-tab-req" aria-controls="code-req" aria-selected="true" data-code-tab>Crear cobro</button>
@@ -353,6 +384,20 @@
   <span class="c-p">"amount"</span>: <span class="c-s">"1250.00"</span>,
   <span class="c-p">"verified_at"</span>: <span class="c-s">"2026-12-18T14:33:05Z"</span>
 }</code></pre>
+        </div>
+        <div class="events" data-events aria-label="Eventos de un cobro">
+          <header class="events-head">
+            <span>Eventos</span>
+            <span class="mono" data-ev-ref>pedido-10482</span>
+          </header>
+          <ol class="events-list">
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">POST /v1/payments</span></span><span class="ev-code">201</span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text" data-ev-input>Comprobante recibido</span></li>
+            <li data-ev data-ev-wait><span class="ev-dot"></span><span class="ev-text" data-ev-check>Comparando con el aviso del banco</span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">payment.approved</span></span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text">Webhook entregado a <span class="mono">tutienda.com</span></span><span class="ev-code">200</span></li>
+          </ol>
+        </div>
         </div>
       </div>
     </section>

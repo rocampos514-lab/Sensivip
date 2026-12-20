@@ -113,10 +113,12 @@
     var groups = [
       [".how-head h2, .how-head .method-switch", 0.08],
       [".steps li", 0.1],
+      [".verify-copy > *", 0.08],
+      [".orbit", 0],
       [".custody h2, .custody-lead, .flow", 0.1],
       [".custody-points li", 0.12],
       [".dev-copy > *", 0.06],
-      [".dev .code", 0],
+      [".dev .code, .dev .events", 0.12],
       [".pricing-grid > div > *", 0.08],
       [".pricing-table tr", 0.07],
       [".setup h2, .requirements > div", 0.08],
@@ -288,6 +290,92 @@
       };
       run();
     }
+  }
+
+  /* Verificación: los datos rotan y cada uno recorre el diagrama hasta aprobar el pedido */
+  var orbit = document.querySelector("[data-orbit]");
+  if (orbit) {
+    var chips = Array.prototype.slice.call(orbit.querySelectorAll("[data-chip]"));
+    var wires = orbit.querySelectorAll(".orbit-wire i");
+    var shield = orbit.querySelector(".orbit-shield");
+    var dest = orbit.querySelector(".orbit-dest");
+    var caption = orbit.querySelector("[data-orbit-caption]");
+    var n = chips.length;
+    var active = 0;
+    var place = function () {
+      chips.forEach(function (chip, i) {
+        var d = ((i - active) % n + n) % n;
+        if (d > n / 2) d -= n;
+        chip.setAttribute("data-slot", String(Math.max(-2, Math.min(2, d))));
+      });
+    };
+    var restart = function (el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+    place();
+
+    if (!reduceMotion && hasIO) {
+      var orbitVisible = false;
+      new IntersectionObserver(function (e) { orbitVisible = e[0].isIntersecting; }, { threshold: 0.2 }).observe(orbit);
+      (async function loop() {
+        for (;;) {
+          await sleep(500);
+          while (!orbitVisible || document.hidden) await sleep(250);
+          for (var w = 0; w < wires.length; w++) {
+            restart(wires[w], "is-on");
+            await sleep(w === 0 ? 520 : 420);
+            if (w === 1) restart(shield, "is-hit");
+          }
+          dest.classList.add("is-hit");
+          await sleep(1700);
+          dest.classList.remove("is-hit");
+          caption.classList.add("is-out");
+          active = (active + 1) % n;
+          place();
+          await sleep(350);
+          caption.textContent = chips[active].getAttribute("data-caption");
+          caption.classList.remove("is-out");
+        }
+      })();
+    }
+  }
+
+  /* Eventos de un cobro: petición, verificación y webhook */
+  var events = document.querySelector("[data-events]");
+  if (events && !reduceMotion && hasIO) {
+    var evItems = Array.prototype.slice.call(events.querySelectorAll("[data-ev]"));
+    var evRef = events.querySelector("[data-ev-ref]");
+    var evInput = events.querySelector("[data-ev-input]");
+    var evCheck = events.querySelector("[data-ev-check]");
+    var flows = [
+      { ref: "pedido-10482", input: "Comprobante recibido", check: "Comparando con el aviso del banco", done: "Coincide con el aviso del banco" },
+      { ref: "pedido-10483", input: "Order ID recibido", check: "Buscando en tu historial de Binance", done: "Transacción encontrada en Binance" }
+    ];
+    var evVisible = false;
+    new IntersectionObserver(function (e) { evVisible = e[0].isIntersecting; }, { threshold: 0.3 }).observe(events);
+    (async function loop() {
+      var f = 0;
+      for (;;) {
+        while (!evVisible || document.hidden) await sleep(250);
+        var flow = flows[f];
+        evRef.textContent = flow.ref;
+        evInput.textContent = flow.input;
+        evCheck.textContent = flow.check;
+        for (var i = 0; i < evItems.length; i++) {
+          var li = evItems[i];
+          li.classList.add("is-on");
+          if (li.hasAttribute("data-ev-wait")) {
+            li.classList.add("is-wait");
+            await sleep(1400);
+            li.classList.remove("is-wait");
+            evCheck.textContent = flow.done;
+          }
+          await sleep(550);
+        }
+        await sleep(2600);
+        evItems.forEach(function (li) { li.classList.remove("is-on"); });
+        await sleep(600);
+        f = (f + 1) % flows.length;
+      }
+    })();
   }
 
   /* Año del pie */
