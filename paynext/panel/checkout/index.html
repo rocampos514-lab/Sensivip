@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pagar a Kuarahy Electrónica · Paynext</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#F7F8FB">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="preload" href="../../assets/fonts/outfit-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/css/panel.css">
+<link rel="stylesheet" href="../../assets/css/checkout.css">
+</head>
+<body class="co-body">
+<div class="co">
+  <aside class="co-summary" aria-label="Resumen de la orden">
+    <div class="co-merchant">
+      <span class="co-merchant-mark" data-merchant-initial aria-hidden="true"></span>
+      <div>
+        <strong data-merchant-name></strong>
+        <small class="mono" data-order-ref></small>
+      </div>
+    </div>
+
+    <div class="co-total">
+      <span class="muted">Total a pagar</span>
+      <div class="co-amount" data-total></div>
+      <div class="co-amount-alt muted" data-total-alt hidden></div>
+    </div>
+
+    <details class="co-items" open>
+      <summary><span>Detalle de la orden</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg></summary>
+      <ul data-items></ul>
+    </details>
+
+    <div class="co-timer" data-timer-wrap>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg>
+      <span>La orden vence en <strong class="num" data-timer>30:00</strong></span>
+    </div>
+
+    <footer class="co-secure">
+      <img src="../../assets/img/logo-mark.svg" alt="" width="11" height="14">
+      <span>Pago verificado por <strong>paynext</strong>. El dinero va directo a la cuenta del comercio.</span>
+    </footer>
+  </aside>
+
+  <main class="co-main" id="main">
+    <ol class="co-progress" aria-label="Pasos del pago" data-progress>
+      <li data-p="email">Correo</li>
+      <li data-p="method">Método</li>
+      <li data-p="pay">Pago</li>
+      <li data-p="verify">Verificación</li>
+    </ol>
+
+    <div class="co-stage" data-stage aria-live="polite"></div>
+  </main>
+</div>
+
+<div class="toast-region" aria-live="polite" data-toasts></div>
+
+<script src="../../assets/js/checkout-data.js"></script>
+<script src="../../assets/js/checkout.js"></script>
+</body>
+</html>
