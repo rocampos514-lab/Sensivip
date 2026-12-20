@@ -467,8 +467,8 @@ svg { flex: none; }
 }
 @media (max-width: 960px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .side { position: fixed; z-index: 80; left: 0; top: 0; bottom: 0; width: 280px; transform: translateX(-100%); transition: transform .22s ease; box-shadow: 24px 0 48px -24px rgba(10,19,48,.35); }
-  .side.is-open { transform: none; }
+  .side { position: fixed; z-index: 80; left: 0; top: 0; bottom: 0; width: 280px; transform: translateX(-100%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+  .side.is-open { transform: none; visibility: visible; transition: transform .22s ease; box-shadow: 24px 0 48px -24px rgba(10,19,48,.35); }
   .side-close, .menu-btn { display: inline-grid; }
   .side-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(10,19,48,.32); }
   .docs { grid-template-columns: minmax(0, 1fr); }
@@ -511,4 +511,19 @@ svg { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Elementos de tamaño fijo: nunca se comprimen dentro de filas flexibles */
+.user-avatar, .merchant-avatar, .merchant-logo, .prod-thumb, .acct-icon, .live-dot, .pay-card .pc-merchant span { flex: none; aspect-ratio: 1; }
+
+/* iOS amplía la página al enfocar campos con texto menor a 16 px */
+@media (max-width: 720px) {
+  .input, .select, .textarea, .search input, .field-inline input, .field-inline select { font-size: 16px; }
+}
+@media (max-width: 720px) {
+  .sheet-head, .sheet-body, .setting-rows > div, .form-actions, .toolbar, .key-row, .acct-list li, .channel-list li, .session-list li, .profile-band, .merchant-head { padding-left: 16px; padding-right: 16px; }
+  .setting-rows > div { padding-top: 14px; padding-bottom: 14px; gap: 10px; }
+  .sheet-body { padding-top: 16px; padding-bottom: 16px; }
+  .form-grid { gap: 14px; }
+  .input, .select { height: 44px; }
 }
