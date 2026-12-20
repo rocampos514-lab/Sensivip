@@ -509,8 +509,8 @@ table { border-collapse: collapse; width: 100%; }
 .marquee-track { list-style: none; display: flex; gap: 14px; width: max-content; }
 .motion .marquee-track { animation: marquee 34s linear infinite; }
 .marquee:hover .marquee-track { animation-play-state: paused; }
-.bank { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 22px; border-radius: 999px; white-space: nowrap; font-weight: 500; font-size: 15px; color: var(--ink); }
-.bank-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: contain; flex: none; }
+.bank { display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 22px 0 12px; border-radius: 999px; white-space: nowrap; font-weight: 500; font-size: 15px; color: var(--ink); }
+.bank-logo { width: 32px; height: 32px; border-radius: 9px; object-fit: cover; flex: none; box-shadow: 0 0 0 1px rgba(10, 19, 48, .06); }
 @keyframes marquee { to { transform: translateX(calc(-50% - 7px)); } }
 @media (max-width: 1020px) {
   .banks { margin-top: 0; }
