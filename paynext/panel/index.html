@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel · Paynext</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#024BE5">
+<link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="preload" href="../assets/fonts/outfit-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/css/panel.css">
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+
+<div class="app" data-app>
+  <aside class="side" id="side" aria-label="Navegación del panel">
+    <div class="side-top">
+      <a class="brand" href="#/dashboard" aria-label="Paynext, dashboard">
+        <img src="../assets/img/logo-mark.svg" alt="" width="18" height="22">
+        <span>paynext</span>
+      </a>
+      <button class="icon-btn side-close" type="button" data-side-close aria-label="Cerrar menú">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </div>
+
+    <div class="merchant-chip">
+      <span class="merchant-avatar" aria-hidden="true">K</span>
+      <span class="merchant-text">
+        <strong data-bind="merchant.tradeName"></strong>
+        <small class="mono" data-bind="merchant.merchantId"></small>
+      </span>
+    </div>
+
+    <nav class="side-nav">
+      <ul>
+        <li><a href="#/dashboard" data-route="dashboard"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v8H3zM11 3h6v5h-6zM11 10h6v7h-6zM3 13h6v4H3z"/></svg>Dashboard</a></li>
+        <li><a href="#/estadisticas" data-route="estadisticas"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V9M8 17V4M13 17v-6M18 17H2"/></svg>Estadísticas</a></li>
+      </ul>
+      <p class="side-group" id="g-comercio">Comercio</p>
+      <ul aria-labelledby="g-comercio">
+        <li><a href="#/comercio" data-route="comercio"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8l1.5-4h11L17 8M3 8v9h14V8M3 8h14M8 17v-5h4v5"/></svg>Mi comercio</a></li>
+        <li><a href="#/productos" data-route="productos"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg>Mis productos</a></li>
+        <li><a href="#/links" data-route="links"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3.5 3.5 0 005 0l2.5-2.5a3.5 3.5 0 00-5-5L10 5M11.5 8.5a3.5 3.5 0 00-5 0L4 11a3.5 3.5 0 005 5l1-1"/></svg>Links de pago</a></li>
+        <li><a href="#/movimientos" data-route="movimientos"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12l-3-3M16 13H4l3 3"/></svg>Movimientos</a></li>
+        <li><a href="#/ordenes" data-route="ordenes"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2h10v16l-2.5-1.5L10 18l-2.5-1.5L5 18zM8 7h4M8 10h4"/></svg>Órdenes<span class="nav-count" data-pending-count></span></a></li>
+      </ul>
+      <p class="side-group" id="g-dev">Desarrolladores</p>
+      <ul aria-labelledby="g-dev">
+        <li><a href="#/api" data-route="api"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="13" r="3.5"/><path d="M9.5 10.5L16 4M13.5 6.5l2 2M12 8l1.5 1.5"/></svg>API key</a></li>
+        <li><a href="#/documentacion" data-route="documentacion"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h8l4 4v10H4zM12 3v4h4M7 11h6M7 14h4"/></svg>Documentación</a></li>
+        <li><a href="#/webhook" data-route="webhook"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6a3 3 0 115 2.2L9 14M13 17a3 3 0 110-6h3M4 15a3 3 0 012.5-3L9 7"/></svg>Webhook</a></li>
+        <li><a href="#/notificaciones" data-route="notificaciones"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13zM8.5 18.5h3"/></svg>Notificaciones</a></li>
+      </ul>
+      <p class="side-group" id="g-cuenta">Cuenta</p>
+      <ul aria-labelledby="g-cuenta">
+        <li><a href="#/cuenta" data-route="cuenta"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3.5 17.5a6.5 6.5 0 0113 0"/></svg>Mi cuenta</a></li>
+        <li><a href="#/configuracion" data-route="configuracion"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2v2.5M10 15.5V18M2 10h2.5M15.5 10H18M4.3 4.3l1.8 1.8M13.9 13.9l1.8 1.8M4.3 15.7l1.8-1.8M13.9 6.1l1.8-1.8"/></svg>Configuración</a></li>
+      </ul>
+    </nav>
+
+    <div class="side-foot">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span>Lectura activa: correo y Binance Pay</span>
+    </div>
+  </aside>
+  <div class="side-scrim" data-side-close hidden></div>
+
+  <div class="main-col">
+    <header class="topbar glass">
+      <button class="icon-btn menu-btn" type="button" data-side-open aria-controls="side" aria-expanded="false" aria-label="Abrir menú">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+      </button>
+      <form class="search" role="search" data-search>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+        <label class="sr-only" for="q">Buscar orden, referencia o cliente</label>
+        <input id="q" name="q" type="search" placeholder="Buscar orden, referencia o cliente" autocomplete="off">
+        <kbd>/</kbd>
+      </form>
+      <div class="topbar-actions">
+        <a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Nuevo link de pago</a>
+        <a class="user-chip" href="#/cuenta" aria-label="Mi cuenta">
+          <span class="user-avatar" data-bind="user.initials"></span>
+        </a>
+      </div>
+    </header>
+
+    <main id="main" class="main" tabindex="-1" data-view></main>
+  </div>
+</div>
+
+<div class="drawer" data-drawer hidden>
+  <div class="drawer-scrim" data-drawer-close></div>
+  <section class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <h2 id="drawer-title" data-drawer-title></h2>
+      <button class="icon-btn" type="button" data-drawer-close aria-label="Cerrar">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="drawer-body" data-drawer-body></div>
+  </section>
+</div>
+
+<div class="modal" data-modal hidden>
+  <div class="modal-scrim" data-modal-close></div>
+  <section class="modal-panel" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-text">
+    <h2 id="modal-title" data-modal-title></h2>
+    <p id="modal-text" data-modal-text></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost btn-sm" type="button" data-modal-close>Cancelar</button>
+      <button class="btn btn-danger btn-sm" type="button" data-modal-confirm></button>
+    </div>
+  </section>
+</div>
+
+<div class="toast-region" aria-live="polite" data-toasts></div>
+
+<script src="../assets/js/data.js"></script>
+<script src="../assets/js/panel.js"></script>
+</body>
+</html>
