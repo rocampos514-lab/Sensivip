@@ -69,6 +69,8 @@
   }
   function render(step, html, mount) {
     progress(step);
+    $(".co").classList.toggle("is-final", step === "done" || step === "cancelled");
+    $("[data-leave]").hidden = step === "verify";
     stage.innerHTML = '<section class="co-step">' + html + "</section>";
     $$("[data-back]", stage).forEach(function (b) { b.addEventListener("click", function () { steps[b.dataset.back](); }); });
     if (mount) mount(stage);
@@ -158,9 +160,7 @@
       back("method") + "<h1>¿Desde qué banco vas a transferir?</h1><p class=\"lede\">Elegí la entidad de la cuenta desde la que vas a enviar el dinero.</p>" +
       '<form novalidate data-form><div class="co-block" style="margin-top:22px"><div class="co-bank-search">' + ICON.search + '<label class="sr-only" for="bq">Buscar banco</label><input class="input" id="bq" type="search" placeholder="Buscar banco o financiera" autocomplete="off" data-bq></div>' +
       '<div class="co-banks" role="radiogroup" aria-label="Banco de origen" data-banks></div></div>' +
-      '<p class="co-err" data-err role="alert">Elegí el banco desde el que vas a transferir.</p>' +
-      '<div class="co-note">' + ICON.info + "<span>Si transferís desde otro banco, el pago puede quedar en revisión y demorar la entrega.</span></div>" +
-      '<div class="co-actions"><button class="btn btn-primary" type="submit">Ver datos para transferir</button></div></form>',
+      '<div class="co-note">' + ICON.info + "<span>Si transferís desde otro banco, el pago puede quedar en revisión y demorar la entrega.</span></div></form>",
       function (root) {
         const list = $("[data-banks]", root), q = $("[data-bq]", root), form = $("[data-form]", root);
         const draw = function () {
@@ -169,15 +169,11 @@
           list.innerHTML = banks.length ? banks.map(function (b) {
             return '<label class="co-bank"><input type="radio" name="bank" value="' + esc(b) + '"' + (state.bank === b ? " checked" : "") + '><span class="co-bank-mono" aria-hidden="true">' + esc(initials(b)) + "</span><span>" + esc(b) + "</span></label>";
           }).join("") : '<p class="muted" style="grid-column:1/-1;padding:18px 4px;font-size:14px">No encontramos esa entidad. Probá con otro nombre.</p>';
-          $$('input[name="bank"]', list).forEach(function (r) { r.addEventListener("change", function () { state.bank = r.value; $("[data-err]", form).classList.remove("is-on"); }); });
+          $$('input[name="bank"]', list).forEach(function (r) { r.addEventListener("change", function () { state.bank = r.value; setTimeout(steps.transfer, 160); }); });
         };
         q.addEventListener("input", draw);
         draw();
-        form.addEventListener("submit", function (e) {
-          e.preventDefault();
-          if (!state.bank) { $("[data-err]", form).classList.add("is-on"); return; }
-          steps.transfer();
-        });
+        form.addEventListener("submit", function (e) { e.preventDefault(); });
       });
   };
 
@@ -301,7 +297,6 @@
 
   steps.done = function () {
     clearInterval(timerId);
-    $("[data-timer-wrap]").hidden = true;
     const isT = state.method === "transfer";
     const now = new Date();
     const when = now.toLocaleDateString("es-PY", { day: "numeric", month: "short", year: "numeric" }) + ", " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
@@ -334,6 +329,21 @@
       '<div class="co-actions"><a class="btn btn-ghost" href="' + esc(C.merchant.returnUrl.replace(/\/pedido.*$/, "")) + '">Volver a ' + esc(C.merchant.name) + "</a></div></section>";
   }
   function currentStepGuess() { const on = $("[data-progress] li.is-on"); return on ? { email: "email", method: "method", pay: "transfer", verify: "verify" }[on.dataset.p] : "done"; }
+
+  /* ---------- Volver al comercio ---------- */
+  const leaveModal = $("[data-leave-modal]");
+  $("[data-leave]").addEventListener("click", function () { leaveModal.hidden = false; $("[data-leave-confirm]").focus(); });
+  $$("[data-leave-close]").forEach(function (b) { b.addEventListener("click", function () { leaveModal.hidden = true; $("[data-leave]").focus(); }); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !leaveModal.hidden) leaveModal.hidden = true; });
+  $("[data-leave-confirm]").addEventListener("click", function () {
+    leaveModal.hidden = true;
+    clearInterval(timerId);
+    const store = C.merchant.returnUrl.replace(/\/pedido.*$/, "");
+    render("cancelled",
+      '<div class="co-done"><h1>Orden cancelada</h1><p class="lede">No se realizó ningún cobro. Te llevamos de vuelta a ' + esc(C.merchant.name) + ".</p>" +
+      '<div class="co-redirect"><p>Redirigiendo al comercio…</p><div class="co-redirect-bar"><span data-bar></span></div><a href="' + esc(store) + '">Ir ahora</a></div></div>',
+      function (root) { const bar = $("[data-bar]", root); bar.style.transitionDuration = "4s"; requestAnimationFrame(function () { requestAnimationFrame(function () { bar.style.width = "100%"; }); }); });
+  });
 
   steps.email();
 })();

@@ -21,6 +21,7 @@
         <strong data-merchant-name></strong>
         <small class="mono" data-order-ref></small>
       </div>
+      <span class="co-expiry" data-timer-wrap>Expira en <strong class="num" data-timer>30:00</strong></span>
     </div>
 
     <div class="co-total">
@@ -34,15 +35,7 @@
       <ul data-items></ul>
     </details>
 
-    <div class="co-timer" data-timer-wrap>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg>
-      <span>La orden vence en <strong class="num" data-timer>30:00</strong></span>
-    </div>
 
-    <footer class="co-secure">
-      <img src="../../assets/img/logo-mark.svg" alt="" width="11" height="14">
-      <span>Pago verificado por <strong>paynext</strong>. El dinero va directo a la cuenta del comercio.</span>
-    </footer>
   </aside>
 
   <main class="co-main" id="main">
@@ -54,7 +47,28 @@
     </ol>
 
     <div class="co-stage" data-stage aria-live="polite"></div>
+
+    <footer class="co-foot">
+      <button class="co-leave" type="button" data-leave>Volver al comercio</button>
+      <a class="co-powered" href="../../" aria-label="Powered by Paynext">
+        <span>powered by</span>
+        <img src="../../assets/img/logo-mark.svg" alt="" width="10" height="12">
+        <strong>paynext</strong>
+      </a>
+    </footer>
   </main>
+</div>
+
+<div class="modal" data-leave-modal hidden>
+  <div class="modal-scrim" data-leave-close></div>
+  <section class="modal-panel" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
+    <h2 id="leave-title">¿Salir del pago?</h2>
+    <p id="leave-text">La orden se cancela y volvés a la tienda. Si ya transferiste, quedate y subí el comprobante.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost btn-sm" type="button" data-leave-close>Seguir pagando</button>
+      <button class="btn btn-danger btn-sm" type="button" data-leave-confirm>Cancelar orden</button>
+    </div>
+  </section>
 </div>
 
 <div class="toast-region" aria-live="polite" data-toasts></div>

@@ -6,6 +6,11 @@
 /* ---------- Resumen ---------- */
 .co-summary { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 28px; padding: 40px 36px 28px; background: var(--white); border-right: 1px solid var(--line); overflow-y: auto; }
 .co-merchant { display: flex; align-items: center; gap: 12px; }
+.co-merchant > div { min-width: 0; flex: 1; }
+.co-expiry { flex: none; align-self: center; display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 10px; border-radius: 999px; background: var(--paper); font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.co-expiry strong { color: var(--ink); font-weight: 600; font-size: 13px; }
+.co-expiry.is-low { background: var(--warn-tint); color: var(--warn); }
+.co-expiry.is-low strong { color: var(--warn); }
 .co-merchant-mark { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--ink); color: var(--white); display: grid; place-items: center; font-weight: 600; font-size: 18px; }
 .co-merchant strong { display: block; font-weight: 600; font-size: 16px; }
 .co-merchant small { color: var(--ink-3); font-size: 12px; }
@@ -32,8 +37,19 @@
 .co-secure img { margin-top: 2px; flex: none; }
 .co-secure strong { color: var(--blue); font-weight: 600; }
 
+/* ---------- Pie ---------- */
+.co-foot { margin-top: auto; padding-top: 48px; display: flex; flex-direction: column; align-items: center; gap: 18px; width: 100%; max-width: 520px; }
+.co-leave { border: 0; background: none; padding: 6px 8px; font: 500 14px var(--font); color: var(--ink-3); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
+.co-leave:hover { color: var(--ink); text-decoration-color: currentColor; }
+.co-powered { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; font-size: 12px; color: var(--ink-3); }
+.co-powered strong { color: var(--blue); font-weight: 600; font-size: 14px; letter-spacing: -0.02em; }
+.co-powered img { margin-left: 2px; }
+.co.is-final { grid-template-columns: minmax(0, 1fr); }
+.co.is-final .co-summary, .co.is-final .co-progress, .co.is-final .co-leave { display: none; }
+.co.is-final .co-main { padding-top: clamp(32px, 6vh, 72px); }
+
 /* ---------- Columna principal ---------- */
-.co-main { display: flex; flex-direction: column; align-items: center; padding: 40px clamp(20px, 5vw, 64px) 64px; min-width: 0; }
+.co-main { display: flex; flex-direction: column; align-items: center; padding: 40px clamp(20px, 5vw, 64px) 28px; min-width: 0; min-height: 100vh; }
 .co-progress { display: flex; gap: 6px; width: 100%; max-width: 520px; margin-bottom: 36px; counter-reset: p; }
 .co-progress li { flex: 1; font-size: 12.5px; color: var(--ink-3); padding-top: 10px; border-top: 3px solid var(--line); transition: border-color .25s ease, color .25s ease; }
 .co-progress li.is-done { border-top-color: var(--blue); color: var(--ink-2); }
@@ -204,7 +220,8 @@
   .co-amount-alt { flex-basis: 100%; margin: 0; text-align: right; }
   .co-items:not([open]) { margin-bottom: -6px; }
   .co-secure { display: none; }
-  .co-main { padding: 24px 20px 48px; }
+  .co-main { padding: 22px 20px 24px; min-height: 0; }
+  .co-foot { padding-top: 36px; }
   .co-progress { margin-bottom: 26px; }
 }
 @media (max-width: 520px) {
