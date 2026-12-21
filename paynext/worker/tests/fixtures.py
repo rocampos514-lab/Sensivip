@@ -15,7 +15,7 @@ def body(title="Transferencia Recibida", payer="PEREZ GOMEZ JUAN CARLOS", debit=
 
 
 def eml(text=None, sender="bancaweb@notificaciones.solar.com.py", auth=GOOD_AUTH, html_only=False,
-        date="Mon, 21 Dec 2026 03:50:34 +0000", message_id="<abc123@notificaciones.solar.com.py>", extra_auth=None):
+        date="Mon, 21 Dec 2026 11:50:34 +0000", message_id="<abc123@notificaciones.solar.com.py>", extra_auth=None):
     m = EmailMessage()
     if extra_auth:
         m["Authentication-Results"] = extra_auth

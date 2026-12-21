@@ -16,7 +16,8 @@ import solar_parser
 
 log = logging.getLogger("paynext.poller")
 SENDER = solar_parser.SENDER
-BACKFILL_DAYS = 3
+BACKFILL_DAYS = 1
+FIRST_RUN_WINDOW = timedelta(hours=2)  # en la primera lectura solo se toman avisos recientes
 MAX_PER_CYCLE = 200
 
 
@@ -80,7 +81,10 @@ def poll_once(conn, store, merchant_id: str, now: Callable[[], datetime] = lambd
         if status != "OK" or not msg or not isinstance(msg[0], tuple):
             raise RuntimeError("falló la descarga de un mensaje")
         parsed = solar_parser.parse(msg[0][1])
-        if parsed.notice is None:
+        if parsed.notice is not None and cursor is None and parsed.notice.received_at < now() - FIRST_RUN_WINDOW:
+            # Un comercio nuevo no tiene órdenes anteriores a su conexión: el historial no se importa.
+            summary["skipped_old"] = summary.get("skipped_old", 0) + 1
+        elif parsed.notice is None:
             summary["discarded"] += 1
             log.info("uid %s descartado: %s", uid, parsed.reason)
         else:

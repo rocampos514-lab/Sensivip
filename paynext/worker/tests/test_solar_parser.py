@@ -21,7 +21,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(n.payer_account, "00012345678")
         self.assertEqual(n.entity, "BANCO EJEMPLO S.A.")
         self.assertEqual(n.credit_account, "100200300")
-        self.assertEqual(n.received_at.isoformat(), "2026-12-21T03:50:34+00:00")
+        self.assertEqual(n.received_at.isoformat(), "2026-12-21T11:50:34+00:00")
         self.assertEqual(n.message_id, "abc123@notificaciones.solar.com.py")
 
     def test_montos(self):

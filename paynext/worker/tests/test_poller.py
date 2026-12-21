@@ -76,6 +76,16 @@ class PollerTests(unittest.TestCase):
         self.assertEqual((out["seen"], out["verified"], out["discarded"]), (2, 1, 1))
         self.assertEqual(store.saved[-1], (7, 11))
 
+    def test_primera_lectura_no_importa_el_historial(self):
+        old = eml(body(operation="260000000030"), date="Fri, 18 Dec 2026 10:00:00 +0000")
+        new = eml(body(operation="260000000031"), date="Mon, 21 Dec 2026 11:30:00 +0000")
+        imap = FakeImap({1: old, 2: new})
+        store = FakeStore()
+        out = imap_poller.poll_once(imap, store, "m1", now=NOW)
+        self.assertEqual([n.operation for n in store.ingested], ["260000000031"])
+        self.assertEqual(out["skipped_old"], 1)
+        self.assertEqual(store.saved[-1], (7, 2))
+
     def test_lecturas_siguientes_solo_traen_lo_nuevo(self):
         imap = FakeImap({10: eml(body(operation="260000000010")), 12: eml(body(operation="260000000012"))})
         store = FakeStore({"uidvalidity": 7, "last_uid": 10})
