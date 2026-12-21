@@ -84,8 +84,8 @@
   function mapLink(l, uses) {
     return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
   }
-  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, included: p.included_verifications, description: p.description, active: p.active, sort: p.sort }; }
-  function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, active: e.active, sort: e.sort }; }
+  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
+  function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, iconPath: e.icon_path, iconUrl: e.icon_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/entity-icons/" + e.icon_path : null, active: e.active, sort: e.sort }; }
   function buildDaily(orders, today) {
     const map = {};
     for (let d = HISTORY_DAYS - 1; d >= 0; d--) {
@@ -282,15 +282,21 @@
     },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
     async savePlan(p) {
-      const row = { name: p.name, price_pyg: p.price, included_verifications: p.included, description: p.description || "", active: p.active, sort: p.sort || 0 };
+      const row = { name: p.name, price_pyg: p.price, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };
       const q = p.id ? db.from("plans").update(row).eq("id", p.id) : db.from("plans").insert(row);
       return mapPlan(await ok(q.select().single()));
     },
     async deletePlan(id) { await ok(db.from("plans").delete().eq("id", id)); },
     async saveEntity(e) {
-      const row = { name: e.name, email_name: e.emailName, payer_id_kind: e.idKind, active: e.active, sort: e.sort || 0 };
+      const row = { name: e.name, email_name: e.emailName, payer_id_kind: e.idKind, icon_path: e.iconPath || null, active: e.active, sort: e.sort || 0 };
       const q = e.id ? db.from("bank_entities").update(row).eq("id", e.id) : db.from("bank_entities").insert(row);
       return mapEntity(await ok(q.select().single()));
+    },
+    async uploadEntityIcon(file) {
+      const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      const path = "icon-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+      await ok(db.storage.from("entity-icons").upload(path, file, { contentType: file.type, upsert: false }));
+      return path;
     },
     async deleteEntity(id) { await ok(db.from("bank_entities").delete().eq("id", id)); }
   };

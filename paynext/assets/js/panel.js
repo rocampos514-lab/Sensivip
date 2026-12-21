@@ -1353,15 +1353,17 @@
     const kind = function (k) { return (ID_KINDS.find(function (x) { return x[0] === k; }) || [0, k])[1]; };
     const draw = function () {
       $("[data-rows]").innerHTML = D.entities.length ? D.entities.map(function (e) {
-        return '<tr><td data-m="full"><strong>' + esc(e.name) + '</strong></td><td data-m="hide"><span class="mono">' + esc(e.emailName) + '</span></td><td data-m="hide">' + kind(e.idKind) + '</td><td data-m="end">' + (e.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + e.id + '">Editar</button></td></tr>';
+        return '<tr><td data-m="full"><div class="ent-cell"><span class="ent-icon">' + (e.iconUrl ? '<img src="' + esc(e.iconUrl) + '" alt="">' : esc(e.name.charAt(0).toUpperCase())) + '</span><strong>' + esc(e.name) + '</strong></div></td><td data-m="hide"><span class="mono">' + esc(e.emailName) + '</span></td><td data-m="hide">' + kind(e.idKind) + '</td><td data-m="end">' + (e.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + e.id + '">Editar</button></td></tr>';
       }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no cargaste entidades</strong><p>Sin entidades, tus comercios no pueden recibir pagos por transferencia. Cargá cada banco con su nombre en el checkout y el nombre exacto que Solar escribe en el aviso.</p></div></td></tr>';
       $$("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { form(D.entities.find(function (x) { return x.id === b.dataset.edit; })); }); });
     };
     const form = function (e) {
       const isNew = !e;
-      const v = e || { name: "", emailName: "", idKind: "account_last4", active: true, sort: D.entities.length + 1 };
+      let newIcon = null;
+      const v = e || { name: "", emailName: "", iconPath: null, iconUrl: null, idKind: "account_last4", active: true, sort: D.entities.length + 1 };
       openDrawer(isNew ? "Nueva entidad" : "Editar entidad",
         '<form novalidate data-ent-form><div class="form-grid">' +
+        '<div class="full ent-up"><span class="ent-icon lg" data-icon-prev>' + (v.iconUrl ? '<img src="' + esc(v.iconUrl) + '" alt="">' : esc((v.name || "?").charAt(0).toUpperCase())) + '</span><div><label class="btn btn-ghost btn-sm" for="entIcon" style="cursor:pointer">' + (v.iconUrl ? "Cambiar ícono" : "Subir ícono") + '</label><input id="entIcon" type="file" accept="image/png,image/jpeg,image/webp" data-icon hidden><span class="hint" style="display:block;margin-top:6px">PNG, JPG o WebP cuadrado, hasta 250 KB.</span><span class="err" data-icon-err role="alert" style="display:block"></span></div></div>' +
         field({ name: "name", label: "Nombre en el checkout", value: v.name, rules: "required", full: true, hint: "Ej.: Banco GNB" }) +
         field({ name: "emailName", label: "Nombre en el correo de Solar", value: v.emailName, rules: "required", full: true, hint: "Tal como aparece en la línea Entidad del aviso." }) +
         field({ name: "idKind", label: "Identificador del pagador", type: "select", value: v.idKind, options: ID_KINDS, full: true }) +
@@ -1370,6 +1372,15 @@
         '<div class="form-actions">' + (isNew ? "" : '<button class="btn-text danger" type="button" data-del style="margin-right:auto">Eliminar</button>') + '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
         function (body) {
           $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+          $("[data-icon]", body).addEventListener("change", function (ev) {
+            const f = ev.target.files[0], er = $("[data-icon-err]", body);
+            er.textContent = "";
+            if (!f) return;
+            if (["image/png", "image/jpeg", "image/webp"].indexOf(f.type) < 0) { er.textContent = "Usá una imagen PNG, JPG o WebP."; ev.target.value = ""; return; }
+            if (f.size > 250 * 1024) { er.textContent = "El ícono pesa más de 250 KB."; ev.target.value = ""; return; }
+            newIcon = f;
+            $("[data-icon-prev]", body).innerHTML = '<img src="' + URL.createObjectURL(f) + '" alt="">';
+          });
           const del = $("[data-del]", body);
           if (del) del.addEventListener("click", function () {
             confirmAction("Eliminar entidad", "Los compradores dejarán de ver " + e.name + ". Si solo querés ocultarla, desactivá «Visible en el checkout».", "Eliminar", async function () {
@@ -1378,8 +1389,8 @@
             });
           });
           bindForm($("[data-ent-form]", body), async function (fd, f) {
-            const draft = { id: isNew ? null : e.id, name: fd.get("name").trim(), emailName: fd.get("emailName").trim(), idKind: fd.get("idKind"), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
-            const r = await submitting(f, function () { return window.PN_API.saveEntity(draft); }, isNew ? "Entidad creada" : "Entidad actualizada", { "23505": "Ya existe una entidad con ese nombre." });
+            const draft = { id: isNew ? null : e.id, name: fd.get("name").trim(), emailName: fd.get("emailName").trim(), idKind: fd.get("idKind"), iconPath: v.iconPath, active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const r = await submitting(f, async function () { if (newIcon) draft.iconPath = await window.PN_API.uploadEntityIcon(newIcon); return window.PN_API.saveEntity(draft); }, isNew ? "Entidad creada" : "Entidad actualizada", { "23505": "Ya existe una entidad con ese nombre." });
             if (!r.ok) return;
             if (isNew) D.entities.push(r.value); else Object.assign(e, r.value);
             D.entities.sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); });
@@ -1391,24 +1402,27 @@
     draw();
   };
 
+  function fmtMb(mb) { return !mb ? "—" : mb >= 1024 ? nf0.format(mb / 1024) + " GB" : mb + " MB"; }
   views.admPlanes = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Planes</h1><p>Planes mensuales que ven los comercios al darse de alta.</p></div>' +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new>' + ICON.plus + "Nuevo plan</button></div></div>" +
-      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Plan</th><th class="r">Precio mensual</th><th class="r">Verificaciones</th><th>Visible</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section>';
+      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Plan</th><th class="r">Precio mensual</th><th class="r">Transferencia</th><th class="r">Binance Pay</th><th class="r">Espacio</th><th>Visible</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section>';
     const draw = function () {
       $("[data-rows]").innerHTML = D.plans.length ? D.plans.map(function (p) {
-        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.description ? "<small>" + esc(p.description) + "</small>" : "") + '</div></td><td class="amount">' + moneyHTML(p.price, "PYG") + '</td><td class="r num" data-m="hide">' + (p.included ? nf0.format(p.included) : "A convenir") + '</td><td data-m="end">' + (p.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + p.id + '">Editar</button></td></tr>';
-      }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no hay planes</strong><p>Mientras no cargues planes, los comercios solicitan la activación y se les propone un plan al contactarlos.</p></div></td></tr>';
+        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.description ? "<small>" + esc(p.description) + "</small>" : "") + '</div></td><td class="amount">' + moneyHTML(p.price, "PYG") + '</td><td class="r num" data-m="hide">' + (p.included ? nf0.format(p.included) : "A convenir") + '</td><td class="r num" data-m="hide">' + (p.includedBinance ? nf0.format(p.includedBinance) : "—") + '</td><td class="r num" data-m="hide">' + fmtMb(p.storageMb) + '</td><td data-m="end">' + (p.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + p.id + '">Editar</button></td></tr>';
+      }).join("") : '<tr><td colspan="7"><div class="empty-block"><strong>Todavía no hay planes</strong><p>Mientras no cargues planes, los comercios solicitan la activación y se les propone un plan al contactarlos.</p></div></td></tr>';
       $$("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { form(D.plans.find(function (x) { return x.id === b.dataset.edit; })); }); });
     };
     const form = function (p) {
       const isNew = !p;
-      const v = p || { name: "", price: "", included: "", description: "", active: true, sort: D.plans.length + 1 };
+      const v = p || { name: "", price: "", included: "", includedBinance: "", storageMb: "", description: "", active: true, sort: D.plans.length + 1 };
       openDrawer(isNew ? "Nuevo plan" : "Editar plan",
         '<form novalidate data-plan-form><div class="form-grid">' +
         field({ name: "name", label: "Nombre", value: v.name, rules: "required", full: true }) +
         field({ name: "price", label: "Precio mensual", value: v.price, rules: "required integer", addon: "Gs.", attrs: ' inputmode="numeric"' }) +
-        field({ name: "included", label: "Verificaciones por mes", value: v.included || "", rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si es a convenir." }) +
+        field({ name: "included", label: "Transferencias por mes", value: v.included || "", rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si es a convenir." }) +
+        field({ name: "includedBinance", label: "Binance Pay por mes", value: v.includedBinance || "", rules: "integer", attrs: ' inputmode="numeric"' }) +
+        field({ name: "storageMb", label: "Espacio para comprobantes", value: v.storageMb || "", rules: "integer", addon: "MB", attrs: ' inputmode="numeric"', hint: "Al llenarse se borran los comprobantes más viejos." }) +
         field({ name: "description", label: "Descripción corta", value: v.description, full: true, hint: "Opcional" }) +
         field({ name: "sort", label: "Orden", value: v.sort, rules: "integer", attrs: ' inputmode="numeric"' }) +
         '<label class="check full"><input type="checkbox" name="active"' + (v.active ? " checked" : "") + "><span>Visible para los comercios</span></label></div>" +
@@ -1423,7 +1437,7 @@
             });
           });
           bindForm($("[data-plan-form]", body), async function (fd, f) {
-            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), included: fd.get("included") ? Number(fd.get("included")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), included: fd.get("included") ? Number(fd.get("included")) : null, includedBinance: fd.get("includedBinance") ? Number(fd.get("includedBinance")) : null, storageMb: fd.get("storageMb") ? Number(fd.get("storageMb")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
             const r = await submitting(f, function () { return window.PN_API.savePlan(draft); }, isNew ? "Plan creado" : "Plan actualizado");
             if (!r.ok) return;
             if (isNew) D.plans.push(r.value); else Object.assign(p, r.value);
