@@ -1,7 +1,7 @@
 // API pública del checkout del comprador. No exige sesión: el comprador solo conoce el token de su orden.
 // Toda la lógica de negocio vive en las funciones engine_* de la base (solo ejecutables con service_role).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildPrompt, judge, parseExtraction, SCHEMA, type IdKind } from "./receipt.ts";
+import { buildPrompt, judge, parseExtraction, SCHEMA } from "./receipt.ts";
 
 const ALLOWED = [
   /^https:\/\/golden-flan-a18bb6\.netlify\.app$/,
@@ -84,7 +84,7 @@ function b64(b: Uint8Array): string {
   return btoa(s);
 }
 
-async function readWithModel(apiKey: string, bytes: Uint8Array, kind: IdKind): Promise<string | null> {
+async function readWithModel(apiKey: string, bytes: Uint8Array): Promise<string | null> {
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 35000);
   try {
     const r = await fetch("https://api.openai.com/v1/responses", {
@@ -93,7 +93,7 @@ async function readWithModel(apiKey: string, bytes: Uint8Array, kind: IdKind): P
       body: JSON.stringify({
         model: Deno.env.get("OPENAI_VISION_MODEL") || "gpt-6.1-terra", store: false, max_output_tokens: 1200,
         input: [{ role: "user", content: [
-          { type: "input_text", text: buildPrompt(kind) },
+          { type: "input_text", text: buildPrompt() },
           { type: "input_image", image_url: "data:image/jpeg;base64," + b64(bytes), detail: "original" },
         ] }],
         text: { format: { type: "json_schema", name: "bank_transfer_receipt", strict: true, schema: SCHEMA } },
@@ -154,18 +154,17 @@ async function handle(body: Record<string, unknown>) {
       const { data: o } = await db.from("orders").select("id, merchant_id, amount, status, method, expires_at").eq("public_token", t).maybeSingle();
       if (!o) throw new Fail("order_not_found", 404);
       if (o.method !== "transfer" || o.status !== "pending" || new Date(o.expires_at) < new Date()) throw new Fail("order_closed");
-      const { data: ent } = await db.from("bank_entities").select("id, payer_id_kind").eq("id", body.entity).eq("active", true).maybeSingle();
+      const { data: ent } = await db.from("bank_entities").select("id").eq("id", body.entity).eq("active", true).maybeSingle();
       if (!ent) throw new Fail("invalid_entity");
       const { data: acct } = await db.from("bank_accounts").select("holder, number").eq("merchant_id", o.merchant_id).eq("bank", "Solar Banco").eq("active", true).order("created_at").limit(1).maybeSingle();
       if (!acct) throw new Fail("method_unavailable");
       // Tope de lecturas por orden (cada una cuesta). El incremento es atómico.
       const { data: att } = await db.rpc("engine_receipt_attempt", { p_token: t });
       if (att !== true) throw new Fail("too_many_attempts", 429);
-      const kind = ent.payer_id_kind as IdKind;
-      const text = await readWithModel(apiKey, bytes, kind);
+      const text = await readWithModel(apiKey, bytes);
       const x = text ? parseExtraction(text) : null;
       if (!x) throw new Fail("receipt_unreadable");
-      const v = judge(x, { amount: Number(o.amount), holder: acct.holder, number: acct.number, kind });
+      const v = judge(x, { amount: Number(o.amount), holder: acct.holder, number: acct.number });
       if (!v.ok) throw new Fail("receipt_" + v.reason, 422);
       const path = `${o.merchant_id}/${o.id}.jpg`;
       const up = await db.storage.from("receipts").upload(path, bytes, { contentType: "image/jpeg", upsert: true });
