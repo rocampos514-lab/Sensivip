@@ -831,17 +831,17 @@
       if (!r.ok) return;
       D.links.unshift(r.value);
       form.reset(); slugTouched = false; setOpen(false); history.replaceState(null, "", "#/links");
-      drawLinks(); copy("https://" + D.payBase + slug, "Link creado y");
+      drawLinks(); copy(D.linkUrl(slug), "Link creado y");
     });
   };
   function drawLinks() {
     $("[data-link-rows]").innerHTML = D.links.length ? D.links.map(function (l) {
-      const url = D.payBase + l.slug;
+      const url = D.linkUrl(l.slug).replace(/^https?:\/\//, "");
       const expired = l.expires && new Date(l.expires + "T23:59:59-03:00") < NOW;
       const full = l.limit && l.uses >= l.limit;
       const usage = l.limit ? '<div class="usage"><span class="num">' + l.uses + " / " + l.limit + '</span><span class="usage-bar"><span style="width:' + Math.min(100, l.uses / l.limit * 100) + '%"></span></span></div>' : '<span class="num">' + l.uses + "</span>";
       return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong><span class="link-url">' + esc(url) +
-        '<button class="copy-btn" type="button" data-copy="https://' + esc(url) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
+        '<button class="copy-btn" type="button" data-copy="' + esc(D.linkUrl(l.slug)) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
         '<td class="amount">' + (l.amount == null ? '<span class="muted" style="font-weight:400">A elección</span>' : moneyHTML(l.amount, l.currency)) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
         '<td data-m="end">' + usage + '</td><td data-m="hide">' + (l.expires ? (expired ? '<span class="status st-off">Venció ' + dateShort(l.expires) + "</span>" : dateLong(l.expires)) : '<span class="muted">Sin vencimiento</span>') + "</td>" +
