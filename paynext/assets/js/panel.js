@@ -782,7 +782,7 @@
       '<aside class="link-preview" aria-label="Así lo verá tu cliente"><div class="pay-card"><div class="pc-merchant"><span>' + esc(D.merchant.initial) + "</span>" + esc(D.merchant.tradeName) + '</div><h3 data-pv-title>Concepto del pago</h3><div class="pc-amount" data-pv-amount>Gs. 0</div>' +
       '<div class="pc-methods" data-pv-methods></div><div class="pc-foot"><img src="../assets/img/logo-mark.svg" alt="">Verificado por Paynext</div></div></aside></div></section>' +
 
-      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Link</th><th class="r">Monto</th><th>Métodos</th><th>Pagos</th><th>Vence</th><th>Activo</th></tr></thead><tbody data-link-rows></tbody></table></div></section>';
+      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Link</th><th class="r">Monto</th><th>Métodos</th><th>Pagos</th><th>Vence</th><th>Activo</th><th></th></tr></thead><tbody data-link-rows></tbody></table></div></section>';
 
     drawLinks();
     const form = $("[data-link-form]"), createBox = $("[data-create]"), toggle = $("[data-toggle-create]");
@@ -847,11 +847,20 @@
         '<td class="amount">' + (l.amount == null ? '<span class="muted" style="font-weight:400">A elección</span>' : moneyHTML(l.amount, l.currency)) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
         '<td data-m="end">' + usage + '</td><td data-m="hide">' + (l.expires ? (expired ? '<span class="status st-off">Venció ' + dateShort(l.expires) + "</span>" : dateLong(l.expires)) : '<span class="muted">Sin vencimiento</span>') + "</td>" +
-        '<td data-m="end">' + (full ? '<span class="status st-off">Completo</span>' : '<label class="switch"><input type="checkbox" data-toggle-link="' + l.id + '"' + (l.active && !expired ? " checked" : "") + (expired ? " disabled" : "") + ' aria-label="Link activo"><span></span></label>') + "</td></tr>";
-    }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no creaste links de pago</strong><p>Un link te permite cobrar sin programar nada: lo compartís y cada pago se verifica solo.</p><button class="btn btn-primary btn-sm" type="button" data-empty-create>Crear link</button></div></td></tr>';
+        '<td data-m="end">' + (full ? '<span class="status st-off">Completo</span>' : '<label class="switch"><input type="checkbox" data-toggle-link="' + l.id + '"' + (l.active && !expired ? " checked" : "") + (expired ? " disabled" : "") + ' aria-label="Link activo"><span></span></label>') + '</td><td data-m="end"><button class="btn-text danger" type="button" data-del-link="' + l.id + '">Eliminar</button></td></tr>';
+    }).join("") : '<tr><td colspan="7"><div class="empty-block"><strong>Todavía no creaste links de pago</strong><p>Un link te permite cobrar sin programar nada: lo compartís y cada pago se verifica solo.</p><button class="btn btn-primary btn-sm" type="button" data-empty-create>Crear link</button></div></td></tr>';
     const ec = $("[data-empty-create]");
     if (ec) ec.addEventListener("click", function () { $("[data-toggle-create]").click(); });
     $$("[data-copy]", view).forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copy, "Link"); }); });
+    $$("[data-del-link]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const l = D.links.find(function (x) { return x.id === b.dataset.delLink; });
+        confirmAction("Eliminar link", "«" + l.title + "» se elimina para siempre y su dirección deja de funcionar. Las órdenes ya creadas se conservan. Si solo querés pausarlo, desactivalo.", "Eliminar", async function () {
+          const r = await attempt(function () { return window.PN_API.deleteLink(l.id); }, "Link eliminado");
+          if (r.ok) { D.links = D.links.filter(function (x) { return x !== l; }); drawLinks(); }
+        });
+      });
+    });
     $$("[data-toggle-link]").forEach(function (i) {
       i.addEventListener("change", async function () {
         const l = D.links.find(function (x) { return x.id === i.dataset.toggleLink; });
@@ -1003,10 +1012,20 @@
       "<dt>Creada</dt><dd>" + dateLong(created) + ", " + time(created) + "</dd>" +
       (o.status === "verified" && o.fee != null ? "<dt>Comisión</dt><dd>" + money(o.fee, o.currency) + "</dd>" : "") +
       "</dl></div>" +
+      (o.receiptPath ? '<div class="drawer-section"><h3>Comprobante del cliente</h3><button class="btn btn-ghost btn-sm" type="button" data-receipt>Abrir comprobante</button><p class="muted" style="margin-top:8px;font-size:12.5px">Se conserva 30 días desde que se subió.</p></div>' : "") +
       '<div class="drawer-section"><h3>Historial</h3><ol class="timeline">' + tl + "</ol></div>" +
       (o.status === "review" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : ""),
       function (body) {
-        const approve = $("[data-approve]", body), reject = $("[data-reject]", body);
+        const approve = $("[data-approve]", body), reject = $("[data-reject]", body), rcp = $("[data-receipt]", body);
+        if (rcp) rcp.addEventListener("click", async function () {
+          const win = window.open("", "_blank");
+          rcp.disabled = true;
+          try {
+            const u = await window.PN_API.receiptUrl(o.receiptPath);
+            if (win) win.location.href = u; else window.location.href = u;
+          } catch (e) { if (win) win.close(); toast("No pudimos abrir el comprobante. Puede haber vencido.", true); }
+          rcp.disabled = false;
+        });
         const decide = async function (decision, okMsg) {
           const r = await attempt(function () { return window.PN_API.resolveOrder(o.uuid, decision); }, okMsg);
           if (!r.ok) return;
@@ -1372,7 +1391,26 @@
   views.admEntidades = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Entidades de origen</h1><p>Bancos y billeteras que ve el comprador. Se aprueba solo si la entidad elegida coincide con la del aviso de Solar Banco.</p></div>' +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new>' + ICON.plus + "Nueva entidad</button></div></div>" +
+      '<section class="sheet" data-picons><div class="sheet-head"><h2>Íconos del checkout</h2></div><div class="picons" data-picon-list></div></section>' +
       '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>En el checkout</th><th>Como figura en el correo</th><th>Identificador del pagador</th><th>Visible</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section>';
+    const PICONS = [["solar", "Solar Banco", "Cabecera de los datos de la cuenta"], ["transfer", "Transferencia bancaria", "Método de pago"], ["binance", "Binance Pay", "Método de pago"]];
+    const drawIcons = function (cur) {
+      $("[data-picon-list]").innerHTML = PICONS.map(function (x) {
+        const ic = cur[x[0]];
+        return '<div class="picon"><span class="ent-icon lg">' + (ic ? '<img src="' + esc(ic.url) + '" alt="">' : esc(x[1].charAt(0))) + '</span><div><strong>' + x[1] + '</strong><small>' + x[2] + '</small><label class="btn btn-ghost btn-xs" style="margin-top:6px">' + (ic ? "Cambiar" : "Subir ícono") + '<input type="file" accept="image/png,image/jpeg,image/webp" data-picon="' + x[0] + '" hidden></label></div></div>';
+      }).join("");
+      $$("[data-picon]").forEach(function (inp) {
+        inp.addEventListener("change", async function () {
+          const f = inp.files[0];
+          if (!f) return;
+          if (["image/png", "image/jpeg", "image/webp"].indexOf(f.type) < 0) { toast("Usá una imagen PNG, JPG o WebP.", true); return; }
+          if (f.size > 250 * 1024) { toast("El ícono pesa más de 250 KB.", true); return; }
+          const r = await attempt(async function () { const path = await window.PN_API.uploadEntityIcon(f); await window.PN_API.savePlatformIcon(inp.dataset.picon, path); return path; }, "Ícono actualizado");
+          if (r.ok) window.PN_API.platformIcons().then(drawIcons, function () {});
+        });
+      });
+    };
+    window.PN_API.platformIcons().then(drawIcons, function () { drawIcons({}); });
     const kind = function (k) { return (ID_KINDS.find(function (x) { return x[0] === k; }) || [0, k])[1]; };
     const draw = function () {
       $("[data-rows]").innerHTML = D.entities.length ? D.entities.map(function (e) {

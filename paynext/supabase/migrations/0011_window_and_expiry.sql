@@ -1,5 +1,5 @@
 -- Avisos de hasta 2 horas antes de crear la orden pueden aplicarse (el comprador a veces transfiere antes de abrir el checkout).
--- Vencimiento del checkout: 5 minutos desde que se abre el enlace.
+-- Vencimiento del checkout: 8 minutos.
 create or replace function private.settle(p_merchant uuid, p_order uuid, p_notice uuid) returns text language plpgsql set search_path = '' as $$
 declare m public.merchants%rowtype; o public.orders%rowtype; n public.bank_notices%rowtype;
   full_o uuid[] := '{}'; full_n uuid[] := '{}'; near_o uuid[] := '{}'; near_n uuid[] := '{}'; near_r text[] := '{}';
@@ -43,5 +43,19 @@ begin
 end $$;
 
 
-alter table public.merchants alter column order_expiry_min set default 5;
-update public.merchants set order_expiry_min = 5;
+alter table public.merchants alter column order_expiry_min set default 8;
+update public.merchants set order_expiry_min = 8;
+
+-- Íconos de la plataforma para el checkout (los gestiona el administrador).
+create table if not exists public.platform_icons (
+  key text primary key check (key in ('transfer', 'binance', 'solar')),
+  icon_path text,
+  updated_at timestamptz not null default now()
+);
+alter table public.platform_icons enable row level security;
+drop policy if exists platform_icons_read on public.platform_icons;
+create policy platform_icons_read on public.platform_icons for select to anon, authenticated using (true);
+drop policy if exists platform_icons_admin on public.platform_icons;
+create policy platform_icons_admin on public.platform_icons for all to authenticated using (private.is_admin()) with check (private.is_admin());
+grant select on public.platform_icons to anon, authenticated;
+grant insert, update, delete on public.platform_icons to authenticated;

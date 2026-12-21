@@ -557,3 +557,10 @@ svg { flex: none; }
   .acct-list li .a-end { grid-column: 1 / -1; flex-wrap: wrap; padding-left: 54px; }
   .acct-list .a-sub { overflow-wrap: anywhere; }
 }
+
+.picons { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0; border-top: 1px solid var(--line-soft, #E8ECF3); }
+.picon { display: flex; gap: 14px; align-items: center; padding: 16px 20px; border-right: 1px solid var(--line-soft, #E8ECF3); }
+.picon:last-child { border-right: 0; }
+.picon strong { display: block; font-size: 14.5px; }
+.picon small { display: block; color: var(--ink-3, #6B7285); font-size: 12.5px; }
+@media (max-width: 700px) { .picon { border-right: 0; border-bottom: 1px solid var(--line-soft, #E8ECF3); } }

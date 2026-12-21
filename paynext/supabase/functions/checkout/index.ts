@@ -115,7 +115,11 @@ async function handle(body: Record<string, unknown>) {
   switch (body.action) {
     case "link": {
       const { m, l, methods } = await loadLink(body.merchant, body.link);
+      const { data: ic } = await db.from("platform_icons").select("key, icon_path");
+      const icons: Record<string, string | null> = {};
+      for (const r of ic ?? []) icons[r.key] = publicUrl("entity-icons", r.icon_path);
       return {
+        icons,
         merchant: { name: m.trade_name, logo: publicUrl("logos", m.logo_path) },
         link: { title: l.title, amount: l.amount, currency: l.currency },
         methods, expiry_min: m.order_expiry_min,

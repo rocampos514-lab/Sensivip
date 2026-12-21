@@ -110,11 +110,13 @@
 .co-pd-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line-soft); font-size: 14.5px; }
 .co-pd-row:first-of-type { border-top: 0; }
 .co-pd-row dt { color: var(--ink-3); font-size: 13.5px; }
-.co-pd-row dd { font-weight: 500; word-break: break-word; }
+.co-pd-row dd { font-weight: 600; word-break: break-word; }
+.co-pd-row dd.num { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .co-pd-row.amount dd { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .co-pd-row.amount { background: #FBFCFE; }
 .co-copy { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--white); border-radius: 999px; padding: 5px 10px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
-.co-copy:hover { border-color: var(--blue); color: var(--blue); }
+@media (hover: hover) { .co-copy:hover { border-color: var(--blue); color: var(--blue); } }
+.co-copy:focus:not(:focus-visible) { outline: 0; }
 .co-copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .co-copy.is-copied { border-color: var(--ok); color: var(--ok); }
 .co-from { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13.5px; color: var(--ink-3); }
@@ -245,3 +247,5 @@
 .co-loading small { font-size: 14px; color: var(--ink-3); }
 @media (prefers-reduced-motion: reduce) { .co-loading-mark::before { animation-duration: 2.4s; } }
 .co.is-loading .co-summary > * { visibility: hidden; }
+
+.co-check.bad { background: var(--bad, #D92D20); box-shadow: 0 0 0 10px var(--bad-tint, #FDECEA); }

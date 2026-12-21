@@ -23,10 +23,14 @@
     search: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>',
     info: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.5v.01"/></svg>',
     upload: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 13v2.5a1 1 0 001 1h11a1 1 0 001-1V13"/></svg>',
-    check: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 21l6 6 12-14"/></svg>'
+    check: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 21l6 6 12-14"/></svg>',
+    cross: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 12l16 16M28 12L12 28"/></svg>'
   };
 
-  let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null;
+  const WAIT_MS = 120000;
+  const SOLAR = "Solar Banco S.A.E.";
+  let ICONS = {};
+  let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null, waitId = null;
   const state = { email: "", entity: null, picked: null, thumb: null, error: "" };
   const MSG = {
     link_not_found: "Este link de pago no existe o ya no está disponible.",
@@ -92,7 +96,7 @@
   function render(step, html, mount) {
     $(".co").classList.remove("is-loading");
     progress(step);
-    $(".co").classList.toggle("is-final", step === "done" || step === "cancelled");
+    $(".co").classList.toggle("is-final", step === "done" || step === "cancelled" || step === "verify");
     $("[data-leave]").hidden = step === "verify";
     stage.innerHTML = '<section class="co-step">' + html + "</section>";
     $$("[data-back]", stage).forEach(function (b) { b.addEventListener("click", function () { steps[b.dataset.back](); }); });
@@ -113,7 +117,7 @@
       b.addEventListener("click", function () {
         const v = b.dataset.copy;
         const done = function () {
-          b.classList.add("is-copied"); b.lastChild.textContent = "Copiado";
+          b.classList.add("is-copied"); b.lastChild.textContent = "Copiado"; b.blur();
           setTimeout(function () { b.classList.remove("is-copied"); b.lastChild.textContent = "Copiar"; }, 1800);
         };
         if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(done, done);
@@ -243,12 +247,12 @@
     const a = O.receiving, ent = state.entity;
     render("transfer",
       back("bank") + "<h1>Transferí a esta cuenta</h1><p class=\"lede\">Enviá el monto exacto desde " + esc(ent.name) + " y subí la captura del comprobante.</p>" +
-      '<div class="co-block"><dl class="co-pay-data"><div class="co-pd-head"><span class="co-bank-mono">' + esc(initials(a.bank)) + "</span><div><strong>" + esc(a.bank) + "</strong><small>" + esc(a.type || "Cuenta") + " en guaraníes</small></div></div>" +
+      '<div class="co-block"><dl class="co-pay-data"><div class="co-pd-head">' + (ICONS.solar ? '<span class="co-bank-mono" aria-hidden="true" style="background:url(' + esc(ICONS.solar) + ') center/cover no-repeat;color:transparent"></span>' : '<span class="co-bank-mono">SB</span>') + "<div><strong>" + esc(SOLAR) + "</strong><small>" + esc(a.type || "Cuenta") + " en guaraníes</small></div></div>" +
       '<div class="co-pd-row amount"><dt>Monto exacto</dt><dd>' + money(total, "PYG") + "</dd>" + copyBtn(String(total), "Monto") + "</div>" +
-      '<div class="co-pd-row"><dt>Entidad</dt><dd>' + esc(a.bank) + "</dd>" + copyBtn(a.bank, "Entidad") + "</div>" +
-      '<div class="co-pd-row"><dt>N.º de cuenta</dt><dd class="mono">' + esc(a.number) + "</dd>" + copyBtn(a.number, "Cuenta") + "</div>" +
+      '<div class="co-pd-row"><dt>Entidad</dt><dd>' + esc(SOLAR) + "</dd>" + copyBtn(SOLAR, "Entidad") + "</div>" +
+      '<div class="co-pd-row"><dt>N.º de cuenta</dt><dd class="num">' + esc(a.number) + "</dd>" + copyBtn(a.number, "Cuenta") + "</div>" +
       '<div class="co-pd-row"><dt>Titular</dt><dd>' + esc(a.holder) + "</dd>" + copyBtn(a.holder, "Titular") + "</div>" +
-      (a.document ? '<div class="co-pd-row"><dt>Cédula</dt><dd class="mono">' + esc(a.document) + "</dd>" + copyBtn(a.document, "Cédula") + "</div>" : "") +
+      (a.document ? '<div class="co-pd-row"><dt>Cédula</dt><dd class="num">' + esc(a.document) + "</dd>" + copyBtn(a.document, "Cédula") + "</div>" : "") +
       "</dl></div>" +
       '<form novalidate data-form><p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
       '<p class="co-err" data-err role="alert"></p>' +
@@ -298,9 +302,9 @@
   function route() {
     if (O.status === "verified") { stopPoll(); if (steps.finish && $("[data-checks]")) steps.finish(); else steps.done(); }
     else if (O.status === "review") { stopPoll(); steps.finish = null; steps.review(); }
-    else if (O.status === "expired" || O.status === "rejected") { stopPoll(); expired(); }
+    else if (O.status === "expired" || O.status === "rejected") { if (waitId) return; stopPoll(); expired(); }
   }
-  function stopPoll() { clearInterval(pollId); pollId = null; }
+  function stopPoll() { clearInterval(pollId); pollId = null; clearTimeout(waitId); waitId = null; }
 
   /* Verificación: el comprobante se lee mientras pasa el escáner; después se espera el aviso del banco. */
   steps.verify = function (reading) {
@@ -329,13 +333,17 @@
           state.error = RECEIPT_MSG[e.code] || errText(e);
           steps.transfer();
         };
+        const notFound = function () {
+          stopPoll(); steps.finish = null;
+          steps.notfound();
+        };
         const waitBank = function () {
           mark(2, "is-run");
           steps.finish = function () {
             mark(2, "is-ok"); mark(3, "is-ok");
             scan.classList.add("is-done"); setTimeout(steps.done, 650);
           };
-          stopPoll(); pollId = setInterval(checkNow, 3000); checkNow();
+          stopPoll(); pollId = setInterval(checkNow, 3000); waitId = setTimeout(notFound, WAIT_MS); checkNow();
         };
         mark(0, "is-run");
         if (!reading) { mark(0, "is-ok"); mark(1, "is-ok"); $("[data-hl]", root).classList.add("is-on"); waitBank(); return; }
@@ -349,6 +357,15 @@
       });
   };
 
+  steps.notfound = function () {
+    render("cancelled",
+      '<div class="co-done"><div class="co-check bad">' + ICON.cross + "</div><h1>No encontramos tu pago</h1>" +
+      '<p class="lede">Todavía no recibimos el aviso de Solar Banco por ' + money(total, "PYG") + ". Si ya transferiste, puede estar demorado: volvé a verificar en unos segundos.</p>" +
+      '<div class="co-actions"><button class="btn btn-primary" type="button" data-retry>Volver a verificar</button></div>' +
+      '<p class="co-fine" style="margin-top:20px">Si el problema sigue, avisale a ' + esc($("[data-merchant-name]").textContent) + " con tu comprobante · Orden " + esc(O.number) + ".</p></div>",
+      function (root) { $("[data-retry]", root).addEventListener("click", function () { steps.verify(null); }); });
+  };
+
   steps.done = function () {
     clearInterval(timerId);
     const now = new Date();
@@ -356,7 +373,7 @@
     const rows = [
       ["Comercio", esc($("[data-merchant-name]").textContent)],
       ["Orden", esc(O.number)],
-      ["Método", "Transferencia bancaria"],
+      ["Método", (ICONS.transfer ? '<img src="' + esc(ICONS.transfer) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Transferencia bancaria"],
       ["Desde", esc(state.entity ? state.entity.name : "")],
       ["Fecha", when],
       ["Comprobante a", esc(state.email)]
@@ -410,7 +427,7 @@
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (r.methods.indexOf("transfer") < 0) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
-    LINK = r.link; setMerchant(r.merchant);
+    LINK = r.link; ICONS = r.icons || {}; setMerchant(r.merchant);
     $("[data-order-ref]").textContent = r.link.title;
     if (r.link.amount != null) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();

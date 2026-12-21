@@ -75,7 +75,7 @@
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
       method: o.method, status: o.status, reference: o.reference, fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
-      reviewReason: o.review_reason, rejectReason: o.reject_reason, fee: o.fee == null ? null : Number(o.fee)
+      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, fee: o.fee == null ? null : Number(o.fee)
     };
   }
   function mapProduct(p, sold) {
@@ -251,6 +251,19 @@
       const r = await ok(db.from("payment_links").insert({ merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires }).select().single());
       return mapLink(r, 0);
     },
+    async deleteLink(id) { await ok(db.from("payment_links").delete().eq("id", id)); },
+    async receiptUrl(path) {
+      const r = await db.storage.from("receipts").createSignedUrl(path, 120);
+      if (r.error || !r.data) throw r.error || new Error("receipt");
+      return r.data.signedUrl;
+    },
+    async platformIcons() {
+      const rows = await ok(db.from("platform_icons").select("key, icon_path"));
+      const o = {};
+      rows.forEach(function (r) { o[r.key] = r.icon_path ? { path: r.icon_path, url: window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/entity-icons/" + r.icon_path } : null; });
+      return o;
+    },
+    async savePlatformIcon(key, path) { await ok(db.from("platform_icons").upsert({ key: key, icon_path: path, updated_at: new Date().toISOString() })); },
     async toggleLink(id, active) { await ok(db.from("payment_links").update({ active: active }).eq("id", id)); },
     async resolveOrder(uuid, decision) { await ok(db.rpc("resolve_order", { p_order: uuid, p_decision: decision })); },
     async rotateKey() {
