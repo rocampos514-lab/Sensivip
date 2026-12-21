@@ -43,6 +43,7 @@ No debe haber errores. Con un comercio activo y su Gmail conectado, al llegar un
 
 ## Actualizar el worker más adelante
 ```bash
-cd /opt/paynext/src && git pull && sudo rm -rf ../worker && sudo cp -r paynext/worker ../worker && sudo chown -R paynext:paynext /opt/paynext
+sudo -u paynext git -C /opt/paynext/src pull
+sudo -u paynext sh -c 'rm -rf /opt/paynext/worker && cp -r /opt/paynext/src/paynext/worker /opt/paynext/worker'
 sudo systemctl restart paynext-worker
 ```
