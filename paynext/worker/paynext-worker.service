@@ -1,0 +1,26 @@
+[Unit]
+Description=Paynext - lector de avisos bancarios
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=paynext
+Group=paynext
+WorkingDirectory=/opt/paynext/worker
+EnvironmentFile=/etc/paynext/worker.env
+ExecStart=/opt/paynext/venv/bin/python /opt/paynext/worker/main.py
+Restart=always
+RestartSec=5
+# Aislamiento: el worker solo necesita red y su propia carpeta.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
