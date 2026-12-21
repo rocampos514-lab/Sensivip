@@ -1,0 +1,253 @@
+/*
+ * Paynext — capa de datos del panel.
+ * Carga la cuenta autenticada desde Supabase y la expone como window.PN_DATA
+ * con la estructura que consume panel.js. Las escrituras pasan por window.PN_API.
+ */
+(function () {
+  "use strict";
+
+  const db = window.PN_DB;
+  const TZ = -3 * 3600000;
+  const DAY = 86400000;
+  const HISTORY_DAYS = 90;
+
+  const NOTIF_ROWS = [
+    { id: "verified", label: "Pago verificado", detail: "Cada orden confirmada en tu cuenta bancaria o Binance Pay" },
+    { id: "review", label: "Pago en revisión", detail: "El monto o la referencia no coinciden exactamente" },
+    { id: "rejected", label: "Pago rechazado", detail: "Comprobante duplicado o inexistente" },
+    { id: "webhook", label: "Fallas de webhook", detail: "Tres intentos de entrega sin respuesta 2xx" },
+    { id: "mailbox", label: "Conexión de correo o Binance", detail: "Pérdida de acceso a la bandeja o a la API de lectura" },
+    { id: "summary", label: "Resumen diario", detail: "Cobros, órdenes y comisiones del día anterior" }
+  ];
+  const NOTIF_CHANNELS = ["email", "telegram", "panel"];
+  const NOTIF_DEFAULT = {
+    verified: { email: false, telegram: false, panel: true },
+    review: { email: true, telegram: false, panel: true },
+    rejected: { email: true, telegram: false, panel: true },
+    webhook: { email: true, telegram: false, panel: true },
+    mailbox: { email: true, telegram: false, panel: true },
+    summary: { email: false, telegram: false, panel: false }
+  };
+  const WEBHOOK_EVENTS = [
+    { id: "order.created", label: "Orden creada" },
+    { id: "order.paid", label: "Pago detectado" },
+    { id: "order.verified", label: "Pago verificado" },
+    { id: "order.review", label: "Pago en revisión" },
+    { id: "order.rejected", label: "Pago rechazado" },
+    { id: "order.expired", label: "Orden vencida" },
+    { id: "link.disabled", label: "Link de pago desactivado" }
+  ];
+
+  function fail(error) {
+    if (!error) return;
+    const e = new Error(error.message || "Error de conexión");
+    e.code = error.code;
+    throw e;
+  }
+  async function ok(query) {
+    const r = await query;
+    fail(r.error);
+    return r.data;
+  }
+  function initials(name) {
+    return String(name || "").trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase() || "P";
+  }
+  function localDate(iso) { return new Date(new Date(iso).getTime() + TZ).toISOString().slice(0, 10); }
+
+  /* ---------- Transformaciones fila → modelo del panel ---------- */
+  function mapMerchant(m) {
+    return {
+      id: m.id, slug: m.slug, publicKey: m.public_key, merchantId: "mch_" + m.id.replace(/-/g, "").slice(0, 10),
+      tradeName: m.trade_name, legalName: m.legal_name, ruc: m.ruc, category: m.category, city: m.city, address: m.address,
+      email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
+      createdAt: m.created_at
+    };
+  }
+  function mapOrder(o) {
+    const verifySeconds = o.status === "verified" && o.verified_at && o.detected_at
+      ? Math.max(1, Math.round((new Date(o.verified_at) - new Date(o.detected_at)) / 1000)) : null;
+    return {
+      id: "ORD-" + o.number, uuid: o.id, createdAt: o.created_at, customer: o.customer_name, email: o.customer_email,
+      product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
+      method: o.method, status: o.status, reference: o.reference, fromBank: o.from_bank, verifySeconds: verifySeconds,
+      link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
+      reviewReason: o.review_reason, rejectReason: o.reject_reason, fee: o.fee == null ? null : Number(o.fee)
+    };
+  }
+  function mapProduct(p, sold) {
+    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0 };
+  }
+  function mapLink(l, uses) {
+    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
+  }
+  function buildDaily(orders, today) {
+    const map = {};
+    for (let d = HISTORY_DAYS - 1; d >= 0; d--) {
+      const key = new Date(today.getTime() - d * DAY + TZ).toISOString().slice(0, 10);
+      map[key] = { date: key, transfer: { count: 0, pyg: 0, failed: 0 }, binance: { count: 0, usd: 0, failed: 0 }, created: 0 };
+    }
+    orders.forEach(function (o) {
+      const day = map[localDate(o.createdAt)];
+      if (!day) return;
+      day.created += 1;
+      const slot = o.method === "binance" ? day.binance : day.transfer;
+      if (o.status === "verified") {
+        slot.count += 1;
+        if (o.method === "binance") slot.usd += o.amount; else slot.pyg += o.amount;
+      } else if (o.status === "rejected") slot.failed += 1;
+    });
+    return Object.keys(map).sort().map(function (k) { return map[k]; });
+  }
+
+  /* ---------- Carga ---------- */
+  async function load() {
+    const sess = (await db.auth.getSession()).data.session;
+    if (!sess) return null;
+    const user = sess.user;
+    const since = new Date(Date.now() - HISTORY_DAYS * DAY).toISOString();
+
+    const profile = await ok(db.from("profiles").select("*").eq("id", user.id).single());
+    const merchantRow = await ok(db.from("merchants").select("*").eq("owner_id", user.id).single());
+    const mid = merchantRow.id;
+    const res = await Promise.all([
+      db.from("bank_accounts").select("*").eq("merchant_id", mid).order("created_at"),
+      db.from("binance_accounts").select("*").eq("merchant_id", mid).maybeSingle(),
+      db.from("products").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
+      db.from("payment_links").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
+      db.from("orders").select("*").eq("merchant_id", mid).gte("created_at", since).order("created_at", { ascending: false }).limit(2000),
+      db.from("api_keys").select("id, hint, created_at, last_used_at").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(1),
+      db.from("webhook_endpoints").select("*").eq("merchant_id", mid).maybeSingle(),
+      db.from("webhook_deliveries").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25)
+    ]);
+    res.forEach(function (r) { fail(r.error); });
+    const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
+    const orders = res[4].data.map(mapOrder);
+    const key = res[5].data[0] || null, hook = res[6].data, deliveries = res[7].data;
+
+    const soldBy = {}, usesBy = {};
+    orders.forEach(function (o) {
+      if (o.productId && o.status === "verified") soldBy[o.productId] = (soldBy[o.productId] || 0) + o.qty;
+      if (o.link && o.status === "verified") usesBy[o.link] = (usesBy[o.link] || 0) + 1;
+    });
+
+    const stored = profile.notif_prefs || {};
+    const prefs = {};
+    NOTIF_ROWS.forEach(function (r) { prefs[r.id] = Object.assign({}, NOTIF_DEFAULT[r.id], stored[r.id] || {}); });
+
+    const today = new Date();
+    const email = user.email || "";
+    return {
+      today: today.toISOString(),
+      payBase: window.PN_CONFIG.payDomain + "/" + merchantRow.slug + "/",
+      merchant: mapMerchant(merchantRow),
+      user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone, role: "Titular", provider: (user.app_metadata && user.app_metadata.provider) || "email" },
+      channels: {
+        bank: bank.map(function (a) { return { id: a.id, bank: a.bank, holder: a.holder, number: a.number, currency: a.currency, type: a.account_type, status: a.active ? "active" : "off" }; }),
+        mailbox: { address: merchantRow.mailbox_address || "" },
+        binance: binance ? { id: binance.id, payId: binance.pay_id, nickname: binance.nickname } : null
+      },
+      products: products.map(function (p) { return mapProduct(p, soldBy[p.id]); }),
+      orders: orders,
+      daily: buildDaily(orders, today),
+      links: links.map(function (l) { return mapLink(l, usesBy[l.id]); }),
+      apiKeys: {
+        publishable: merchantRow.public_key,
+        secret: null,
+        hint: key ? key.hint : null,
+        createdAt: key ? key.created_at : null,
+        lastUsed: key && key.last_used_at ? key.last_used_at : null,
+        allowlist: merchantRow.ip_allowlist || [],
+        requests24h: 0,
+        errors24h: 0
+      },
+      webhook: hook ? { url: hook.url, secret: hook.secret, events: hook.events, active: hook.active, saved: true } : { url: "", secret: null, events: ["order.verified", "order.rejected", "order.expired"], active: true, saved: false },
+      webhookEvents: WEBHOOK_EVENTS,
+      deliveries: deliveries.map(function (d) {
+        return { id: d.id, event: d.event, order: d.orders ? "ORD-" + d.orders.number : "—", at: d.created_at, code: d.status_code || 0, ms: d.duration_ms || 0, attempts: d.attempts };
+      }),
+      notifications: { rows: NOTIF_ROWS, channels: NOTIF_CHANNELS, prefs: prefs, telegram: profile.notif_telegram, email: profile.notif_email || email },
+      settings: {
+        timezone: merchantRow.timezone, language: merchantRow.language, orderExpiry: merchantRow.order_expiry_min,
+        tolerancePYG: merchantRow.tolerance_pyg, toleranceUSD: Number(merchantRow.tolerance_usd),
+        autoReview: merchantRow.auto_review, requireName: merchantRow.require_name, receiptEmail: merchantRow.receipt_email
+      }
+    };
+  }
+
+  /* ---------- Escrituras ---------- */
+  function mid() { return window.PN_DATA.merchant.id; }
+  const api = {
+    async merchant(patch) {
+      const row = {};
+      const map = { tradeName: "trade_name", legalName: "legal_name", ruc: "ruc", category: "category", city: "city", address: "address", email: "email", phone: "phone", website: "website", defaultCurrency: "default_currency", status: "status" };
+      Object.keys(patch).forEach(function (k) { row[map[k]] = patch[k]; });
+      await ok(db.from("merchants").update(row).eq("id", mid()));
+    },
+    async settings(s, defaultCurrency) {
+      await ok(db.from("merchants").update({
+        order_expiry_min: s.orderExpiry, tolerance_pyg: s.tolerancePYG, tolerance_usd: s.toleranceUSD,
+        require_name: s.requireName, auto_review: s.autoReview, receipt_email: s.receiptEmail,
+        timezone: s.timezone, language: s.language, default_currency: defaultCurrency
+      }).eq("id", mid()));
+    },
+    async mailbox(address) { await ok(db.from("merchants").update({ mailbox_address: address }).eq("id", mid())); },
+    async addBank(a) {
+      const r = await ok(db.from("bank_accounts").insert({ merchant_id: mid(), bank: a.bank, holder: a.holder, account_type: a.type, currency: a.currency, number: a.number }).select().single());
+      return { id: r.id, bank: r.bank, holder: r.holder, number: r.number, currency: r.currency, type: r.account_type, status: "active" };
+    },
+    async removeBank(id) { await ok(db.from("bank_accounts").delete().eq("id", id)); },
+    async binance(payId, nickname) {
+      const r = await ok(db.from("binance_accounts").upsert({ merchant_id: mid(), pay_id: payId, nickname: nickname }, { onConflict: "merchant_id" }).select().single());
+      return { id: r.id, payId: r.pay_id, nickname: r.nickname };
+    },
+    async removeBinance() { await ok(db.from("binance_accounts").delete().eq("merchant_id", mid())); },
+    async saveProduct(p) {
+      const row = { merchant_id: mid(), name: p.name, sku: p.sku || null, price: p.price, currency: p.currency, stock: p.stock, active: p.active, description: p.description || "" };
+      const q = p.id ? db.from("products").update(row).eq("id", p.id) : db.from("products").insert(row);
+      const r = await ok(q.select().single());
+      return mapProduct(r, p.sold);
+    },
+    async toggleProduct(id, active) { await ok(db.from("products").update({ active: active }).eq("id", id)); },
+    async addLink(l) {
+      const r = await ok(db.from("payment_links").insert({ merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires }).select().single());
+      return mapLink(r, 0);
+    },
+    async toggleLink(id, active) { await ok(db.from("payment_links").update({ active: active }).eq("id", id)); },
+    async resolveOrder(uuid, decision) { await ok(db.rpc("resolve_order", { p_order: uuid, p_decision: decision })); },
+    async rotateKey() {
+      const secret = await ok(db.rpc("rotate_api_key"));
+      return secret;
+    },
+    async allowlist(list) { await ok(db.from("merchants").update({ ip_allowlist: list }).eq("id", mid())); },
+    async webhook(w) {
+      const row = { merchant_id: mid(), url: w.url, events: w.events, active: w.active, updated_at: new Date().toISOString() };
+      const r = await ok(db.from("webhook_endpoints").upsert(row, { onConflict: "merchant_id" }).select().single());
+      return { url: r.url, secret: r.secret, events: r.events, active: r.active, saved: true };
+    },
+    async profile(p) {
+      const uid = window.PN_DATA.user.id;
+      await ok(db.from("profiles").update({ full_name: p.name, phone: p.phone }).eq("id", uid));
+    },
+    async notifications(n) {
+      const uid = window.PN_DATA.user.id;
+      await ok(db.from("profiles").update({ notif_prefs: n.prefs, notif_email: n.email, notif_telegram: n.telegram }).eq("id", uid));
+    },
+    async email(newEmail) { await ok(db.auth.updateUser({ email: newEmail })); },
+    async password(current, next) {
+      const email = window.PN_DATA.user.email;
+      const chk = await db.auth.signInWithPassword({ email: email, password: current });
+      if (chk.error) { const e = new Error("La contraseña actual no es correcta."); e.code = "bad_current"; throw e; }
+      await ok(db.auth.updateUser({ password: next }));
+    },
+    async signOut(scope) { await db.auth.signOut({ scope: scope || "local" }); },
+    async orders() {
+      const since = new Date(Date.now() - HISTORY_DAYS * DAY).toISOString();
+      const rows = await ok(db.from("orders").select("*").eq("merchant_id", mid()).gte("created_at", since).order("created_at", { ascending: false }).limit(2000));
+      return rows.map(mapOrder);
+    },
+    buildDaily: buildDaily
+  };
+
+  window.PN_API = api;
+  window.PN_LOAD = load;
+})();

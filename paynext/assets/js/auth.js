@@ -3,6 +3,29 @@
   "use strict";
 
   const PANEL_URL = "../";
+  const db = window.PN_DB;
+  const panelAbs = function () { return new URL(PANEL_URL, location.href).href; };
+  function authError(e) {
+    const m = ((e && e.message) || "").toLowerCase(), c = (e && (e.code || e.error_code)) || "";
+    if (c === "over_email_send_rate_limit" || c === "over_request_rate_limit" || m.indexOf("rate limit") >= 0) return "Hiciste demasiados intentos. Esperá unos minutos y probá de nuevo.";
+    if (m.indexOf("invalid login") >= 0) return "Correo o contraseña incorrectos.";
+    if (c === "otp_expired" || m.indexOf("expired") >= 0 || m.indexOf("invalid") >= 0 && m.indexOf("token") >= 0) return "El código es incorrecto o venció. Pedí uno nuevo.";
+    if (c === "weak_password") return "La contraseña es demasiado débil. Probá con una más larga.";
+    if (c === "same_password") return "Elegí una contraseña distinta a la anterior.";
+    if (m.indexOf("fetch") >= 0 || m.indexOf("network") >= 0) return "Sin conexión. Revisá tu internet e intentá de nuevo.";
+    return "No pudimos completar la acción. Intentá de nuevo.";
+  }
+  function showFormError(form, msg) {
+    let el = form.querySelector("[data-form-error]");
+    if (!el) { el = document.createElement("p"); el.className = "au-otp-err"; el.setAttribute("data-form-error", ""); el.setAttribute("role", "alert"); form.querySelector(".au-submit").before(el); }
+    el.textContent = msg; el.classList.toggle("is-on", !!msg);
+  }
+  async function withBusy(btn, label, fn) {
+    const old = btn.textContent;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.textContent = label;
+    try { return await fn(); }
+    finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = old; }
+  }
   const view = document.querySelector("[data-view]");
   const $ = function (s, r) { return (r || document).querySelector(s); };
   const $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -71,11 +94,6 @@
       });
     });
   }
-  function busy(btn, label, ms, then) {
-    const old = btn.textContent;
-    btn.setAttribute("aria-busy", "true"); btn.textContent = label;
-    setTimeout(function () { btn.removeAttribute("aria-busy"); btn.textContent = old; then(); }, ms);
-  }
   function strength(input, meter, label) {
     input.addEventListener("input", function () {
       const v = input.value; let s = 0;
@@ -141,7 +159,13 @@
       if (left <= 0) { clearInterval(t); cd.hidden = true; resend.hidden = false; }
     };
     t = setInterval(tick, 1000);
-    resend.addEventListener("click", function () { toast("Te enviamos un código nuevo"); left = 45; resend.hidden = true; cd.hidden = false; cd.textContent = "Reenviar en 0:45"; t = setInterval(tick, 1000); });
+    resend.addEventListener("click", async function () {
+      resend.disabled = true;
+      const err = await root.__resend();
+      resend.disabled = false;
+      if (err) { toast(err, true); return; }
+      toast("Te enviamos un código nuevo"); left = 45; resend.hidden = true; cd.hidden = false; cd.textContent = "Reenviar en 0:45"; clearInterval(t); t = setInterval(tick, 1000);
+    });
     return api;
   }
   function otpBlock(btnLabel) {
@@ -151,11 +175,19 @@
       '<div class="au-otp-meta"><span>¿No te llegó? Revisá spam.</span><span data-countdown>Reenviar en 0:45</span><button class="au-link" type="button" data-resend hidden>Reenviar código</button></div>' +
       '<button class="btn btn-primary au-submit" type="submit">' + btnLabel + "</button></form>";
   }
-  function bindOtp(root, onValid) {
+  // verify(code) → mensaje de error o null; resend() → mensaje de error o null.
+  function bindOtp(root, verify, resend, onValid) {
     const form = $("[data-otp-form]", root), btn = $(".au-submit", form);
-    const submit = function (code, api) {
+    root.__resend = resend;
+    let working = false;
+    const submit = async function (code, api) {
+      if (working) return;
       if (code.length < 6) { api.error("Completá los 6 dígitos del código."); return; }
-      busy(btn, "Verificando", 900, function () { api.ok(); setTimeout(onValid, 350); });
+      working = true;
+      const err = await withBusy(btn, "Verificando", function () { return verify(code); });
+      working = false;
+      if (err) { api.error(err); return; }
+      api.ok(); setTimeout(onValid, 350);
     };
     const api = otp(root, submit);
     form.addEventListener("submit", function (e) { e.preventDefault(); submit(api.value(), api); });
@@ -174,12 +206,18 @@
       '<form novalidate data-form>' +
       field({ name: "email", label: "Correo", type: "email", auto: "email", mode: "email", placeholder: "nombre@comercio.com" }) +
       field({ name: "password", label: "Contraseña", type: "password", auto: "current-password", extra: '<a href="#recuperar">¿La olvidaste?</a>' }) +
-      '<label class="check" style="font-size:14px"><input type="checkbox" name="remember" checked><span>Mantener la sesión en este equipo</span></label>' +
       '<button class="btn btn-primary au-submit" type="submit">Ingresar</button></form>' +
       '<p class="au-switch">¿Todavía no tenés cuenta? <a class="au-link" href="#registro">Creá una</a></p>',
       function (root) {
-        bind($("[data-form]", root), { email: "email", password: "password" }, function (form) {
-          busy($(".au-submit", form), "Ingresando", 1000, function () { location.href = PANEL_URL; });
+        bind($("[data-form]", root), { email: "email", password: "password" }, async function (form) {
+          showFormError(form, "");
+          const email = form.elements.email.value.trim();
+          const r = await withBusy($(".au-submit", form), "Ingresando", function () { return db.auth.signInWithPassword({ email: email, password: form.elements.password.value }); });
+          if (r.error) {
+            if ((r.error.code || "") === "email_not_confirmed") { await db.auth.resend({ type: "signup", email: email }); views.confirmar({ email: email, name: "" }); return; }
+            showFormError(form, authError(r.error)); return;
+          }
+          location.href = PANEL_URL;
         });
         bindGoogle(root);
       });
@@ -204,9 +242,16 @@
         const pass = form.elements.password;
         strength(pass, $("[data-strength]", root), $("[data-strength-label]", root));
         form.elements.terms.addEventListener("change", function () { $("[data-terms-err]", form).classList.remove("is-on"); });
-        bind(form, { name: "name", store: "store", email: "email", password: "newpass" }, function () {
+        bind(form, { name: "name", store: "store", email: "email", password: "newpass" }, async function () {
+          showFormError(form, "");
           const data = { name: form.elements.name.value.trim(), email: form.elements.email.value.trim() };
-          busy($(".au-submit", form), "Creando cuenta", 900, function () { views.confirmar(data); });
+          const r = await withBusy($(".au-submit", form), "Creando cuenta", function () {
+            return db.auth.signUp({ email: data.email, password: form.elements.password.value, options: { emailRedirectTo: panelAbs(), data: { full_name: data.name, store_name: form.elements.store.value.trim() } } });
+          });
+          if (r.error) { showFormError(form, authError(r.error)); return; }
+          if (r.data.user && r.data.user.identities && r.data.user.identities.length === 0) { showFormError(form, "Ya existe una cuenta con ese correo. Ingresá o recuperá tu contraseña."); return; }
+          if (r.data.session) { location.href = PANEL_URL + "#/comercio"; return; }
+          views.confirmar(data);
         });
         bindGoogle(root);
       });
@@ -220,10 +265,16 @@
       '<p class="au-switch"><button class="au-link" type="button" data-change>Usar otro correo</button></p>',
       function (root) {
         $("[data-change]", root).addEventListener("click", views.registro);
-        bindOtp(root, function () {
+        bindOtp(root, async function (code) {
+          const r = await db.auth.verifyOtp({ email: data.email, token: code, type: "signup" });
+          return r.error ? authError(r.error) : null;
+        }, async function () {
+          const r = await db.auth.resend({ type: "signup", email: data.email });
+          return r.error ? authError(r.error) : null;
+        }, function () {
           render(
             '<div class="au-mail-ic ok">' + OK + "</div><h1>Tu cuenta está lista</h1>" +
-            '<p class="lede">Hola, ' + esc(data.name.split(" ")[0]) + ". Ya podés conectar tu cuenta bancaria y tu Binance Pay para empezar a cobrar.</p>" +
+            '<p class="lede">' + (data.name ? "Hola, " + esc(data.name.split(" ")[0]) + ". " : "") + "Ya podés conectar tu cuenta bancaria y tu Binance Pay para empezar a cobrar.</p>" +
             '<a class="btn btn-primary au-submit" style="margin-top:24px" href="' + PANEL_URL + '#/comercio">Configurar mi comercio</a>' +
             '<p class="au-switch"><a class="au-link" href="' + PANEL_URL + '">Ir al panel</a></p>');
         });
@@ -241,9 +292,12 @@
         function (root) {
           $("[data-to-login]", root).addEventListener("click", function () { location.hash = "#ingresar"; });
           const form = $("[data-form]", root);
-          bind(form, { email: "email" }, function () {
+          bind(form, { email: "email" }, async function () {
+            showFormError(form, "");
             const e = form.elements.email.value.trim();
-            busy($(".au-submit", form), "Enviando", 800, function () { step2(e); });
+            const r = await withBusy($(".au-submit", form), "Enviando", function () { return db.auth.resetPasswordForEmail(e); });
+            if (r.error) { showFormError(form, authError(r.error)); return; }
+            step2(e);
           });
         });
     };
@@ -253,7 +307,13 @@
         '<p class="lede">Si <strong>' + esc(maskEmail(email)) + "</strong> tiene una cuenta, te llegó un código de 6 dígitos.</p>" + otpBlock("Continuar"),
         function (root) {
           $("[data-prev]", root).addEventListener("click", function () { step1(email); });
-          bindOtp(root, step3);
+          bindOtp(root, async function (code) {
+            const r = await db.auth.verifyOtp({ email: email, token: code, type: "recovery" });
+            return r.error ? authError(r.error) : null;
+          }, async function () {
+            const r = await db.auth.resetPasswordForEmail(email);
+            return r.error ? authError(r.error) : null;
+          }, step3);
         });
     };
     const step3 = function () {
@@ -265,11 +325,13 @@
         function (root) {
           const form = $("[data-form]", root);
           strength(form.elements.password, $("[data-strength]", root), $("[data-strength-label]", root));
-          bind(form, { password: "newpass", confirm: "match" }, function () {
-            busy($(".au-submit", form), "Guardando", 900, function () {
-              render('<div class="au-mail-ic ok">' + OK + "</div><h1>Contraseña actualizada</h1><p class=\"lede\">Ya podés ingresar con tu contraseña nueva.</p>" +
-                '<a class="btn btn-primary au-submit" style="margin-top:24px" href="#ingresar">Ingresar</a>');
-            });
+          bind(form, { password: "newpass", confirm: "match" }, async function () {
+            showFormError(form, "");
+            const r = await withBusy($(".au-submit", form), "Guardando", function () { return db.auth.updateUser({ password: form.elements.password.value }); });
+            if (r.error) { showFormError(form, authError(r.error)); return; }
+            await db.auth.signOut({ scope: "others" });
+            render('<div class="au-mail-ic ok">' + OK + "</div><h1>Contraseña actualizada</h1><p class=\"lede\">Ya ingresaste con tu contraseña nueva.</p>" +
+              '<a class="btn btn-primary au-submit" style="margin-top:24px" href="' + PANEL_URL + '">Ir al panel</a>');
           });
         });
     };
@@ -279,8 +341,11 @@
   function bindGoogle(root) {
     const g = $("[data-google]", root);
     g.addEventListener("click", function () {
-      g.setAttribute("aria-busy", "true"); g.lastChild.textContent = "Conectando con Google…";
-      setTimeout(function () { location.href = PANEL_URL; }, 1100);
+      const label = g.lastChild.textContent;
+      g.setAttribute("aria-busy", "true"); g.disabled = true; g.lastChild.textContent = "Conectando con Google…";
+      db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: panelAbs() } }).then(function (r) {
+        if (r.error) { g.removeAttribute("aria-busy"); g.disabled = false; g.lastChild.textContent = label; toast("No pudimos conectar con Google. Probá con tu correo.", true); }
+      });
     });
   }
 
@@ -290,5 +355,10 @@
     (views[name] && name !== "confirmar" ? views[name] : views.ingresar)();
   }
   window.addEventListener("hashchange", route);
-  route();
+  // Quien ya tiene sesión va directo al panel, salvo mientras recupera su contraseña.
+  db.auth.getSession().then(function (r) {
+    const name = location.hash.replace(/^#\/?/, "");
+    if (r.data.session && name !== "recuperar") { location.replace(PANEL_URL); return; }
+    route();
+  });
 })();

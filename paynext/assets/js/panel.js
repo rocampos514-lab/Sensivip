@@ -25,6 +25,7 @@
     if (v >= 1e6) return new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 }).format(v / 1e6) + " M";
     return nf0.format(v);
   }
+  const MONTHS_FULL = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const MONTHS = ["ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sept.", "oct.", "nov.", "dic."];
   const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   // Todas las fechas se muestran en hora de Asunción (UTC−3), sin depender del equipo.
@@ -75,6 +76,39 @@
   };
   function statusPill(s) { return '<span class="status ' + STATUS[s][1] + '">' + STATUS[s][0] + "</span>"; }
   function methodTag(m) { return m === "binance" ? '<span class="method binance">Binance Pay</span>' : '<span class="method">Transferencia</span>'; }
+
+  /* ================= Operaciones con el servidor ================= */
+  function friendly(e, map) {
+    if (e && map && map[e.code]) return map[e.code];
+    if (e && e.code === "bad_current") return e.message;
+    if (e && e.code === "23505") return "Ya existe un registro con ese dato.";
+    if (e && (e.code === "42501" || /row-level security|permission denied/i.test(e.message || ""))) return "No tenés permiso para realizar esta acción.";
+    if (e && /fetch|network|failed to/i.test(e.message || "")) return "Sin conexión. Revisá tu internet e intentá de nuevo.";
+    return "No pudimos completar la acción. Intentá de nuevo.";
+  }
+  async function attempt(fn, okMsg, errMap) {
+    try { const value = await fn(); if (okMsg) toast(okMsg); return { ok: true, value: value }; }
+    catch (e) { toast(friendly(e, errMap), true); return { ok: false }; }
+  }
+  async function submitting(form, fn, okMsg, errMap) {
+    const btn = form.querySelector('[type="submit"]');
+    if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+    const r = await attempt(fn, okMsg, errMap);
+    if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+    return r;
+  }
+  let lastRefresh = 0;
+  async function refreshOrders(force) {
+    if (!force && Date.now() - lastRefresh < 20000) return false;
+    lastRefresh = Date.now();
+    try {
+      const list = await window.PN_API.orders();
+      const sig = function (l) { return l.map(function (o) { return o.uuid + o.status; }).join("|"); };
+      const changed = sig(list) !== sig(D.orders);
+      if (changed) { D.orders = list; D.daily = window.PN_API.buildDaily(list, new Date()); updateBadges(); }
+      return changed;
+    } catch (e) { return false; }
+  }
 
   /* ================= Avisos, drawer, modal ================= */
   const toasts = $("[data-toasts]");
@@ -159,6 +193,9 @@
     telegram: function (v) { return !v || /^@[A-Za-z0-9_]{5,32}$/.test(v) || "Usuario de Telegram, por ejemplo @comercio_py."; },
     minutes: function (v) { const n = Number(v); return (/^\d+$/.test(v) && n >= 5 && n <= 1440) || "Entre 5 y 1440 minutos."; },
     password: function (v) { return v.length >= 10 || "Mínimo 10 caracteres."; },
+    rucopt: function (v) { return !v.trim() || /^\d{5,8}-\d$/.test(v.trim()) || "El RUC debe tener el formato 80012345-6."; },
+    payid: function (v) { return /^\d{6,20}$/.test(v.trim()) || "El Pay ID tiene solo números (entre 6 y 20)."; },
+    usdtol: function (v) { return /^\d+([.,]\d{1,2})?$/.test(v) || "Usá hasta dos decimales, por ejemplo 0,01."; },
     sku: function (v) { return !v || /^[A-Z0-9-]{3,20}$/.test(v) || "Mayúsculas, números y guiones."; }
   };
   function checkField(input) {
@@ -233,8 +270,9 @@
     const pad = { t: 10, r: 4, b: 26, l: 44 };
     const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
     const totals = opts.data.map(function (d) { return d.values.reduce(function (a, b) { return a + b; }, 0); });
+    if (!totals.some(Boolean)) { host.innerHTML = '<div class="chart-empty">' + esc(opts.empty || "Sin movimientos en este período.") + "</div>"; return; }
     const rawMax = Math.max.apply(null, totals) || 1;
-    const step = niceStep(rawMax / 4);
+    const step = opts.integer ? Math.max(1, Math.ceil(niceStep(rawMax / 4))) : niceStep(rawMax / 4);
     const max = Math.ceil(rawMax / step) * step;
     const n = opts.data.length;
     const slot = iw / n;
@@ -353,30 +391,41 @@
   views.dashboard = function () {
     const cur = sumDays(monthToDate(0));
     const prev = sumDays(monthToDate(1));
+    const mi = NOWL.getUTCMonth();
+    const monthName = MONTHS_FULL[mi], prevName = MONTHS_FULL[(mi + 11) % 12];
     const hour = NOWL.getUTCHours();
     const hello = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
     const waiting = pendingCount();
     const last30 = rangeDays(30);
     const total = cur.tCount + cur.bCount;
-    const rate = total / (cur.created || 1) * 100;
+    const pct = function (n) { return total ? n / total * 100 : 0; };
+    const rate = cur.created ? total / cur.created * 100 : 0;
     const review = D.orders.filter(function (o) { return o.status === "review"; });
+    const avg = avgVerify();
+    const avgBits = [];
+    if (avgVerify("binance")) avgBits.push("Binance Pay " + secs(avgVerify("binance")));
+    if (avgVerify("transfer")) avgBits.push("Transferencia " + secs(avgVerify("transfer")));
+    const vs = function (c, p) { return p ? delta(c, p) + " frente a " + prevName : "Sin cobros en " + prevName; };
+    const hook = D.webhook.saved ? D.deliveries.filter(function (d) { return d.code < 200 || d.code >= 300; }).length : null;
 
     view.innerHTML =
       '<div class="page-head"><div><h1>' + hello + ", " + esc(D.user.name.split(" ")[0]) + "</h1>" +
-      "<p>" + DAYS[NOWL.getUTCDay()].replace(/^./, function (c) { return c.toUpperCase(); }) + " " + NOWL.getUTCDate() + " de diciembre" +
+      "<p>" + DAYS[NOWL.getUTCDay()].replace(/^./, function (c) { return c.toUpperCase(); }) + " " + NOWL.getUTCDate() + " de " + monthName +
       (waiting ? " · " + waiting + (waiting === 1 ? " orden necesita" : " órdenes necesitan") + " atención" : "") + "</p></div>" +
       '<div class="page-actions"><a class="btn btn-ghost btn-sm" href="#/ordenes">Ver órdenes</a></div></div>' +
 
+      (D.merchant.status === "paused" ? '<section class="sheet" style="border-color:#F1D9B0;background:#FFFCF6"><div class="sheet-head" style="border:0"><div><h2>Comercio pausado</h2><p class="muted" style="font-size:13.5px;margin-top:2px">Tus links de pago no aceptan órdenes nuevas.</p></div><button class="btn btn-ghost btn-sm" type="button" data-resume>Reactivar</button></div></section>' : "") +
+
       '<section class="sheet"><dl class="kpis">' +
-      kpi("Cobrado en guaraníes", moneyHTML(cur.pyg, "PYG"), delta(cur.pyg, prev.pyg) + " frente a noviembre") +
-      kpi("Cobrado en dólares", moneyHTML(cur.usd, "USD"), delta(cur.usd, prev.usd) + " frente a noviembre") +
-      kpi("Pagos verificados", nf0.format(total), nf0.format(rate).replace(".", ",") + " % de las órdenes creadas") +
-      kpi("Verificación promedio", secs(avgVerify()), "Binance Pay " + secs(avgVerify("binance")) + " · Transferencia " + secs(avgVerify("transfer"))) +
+      kpi("Cobrado en guaraníes", moneyHTML(cur.pyg, "PYG"), vs(cur.pyg, prev.pyg)) +
+      kpi("Cobrado en dólares", moneyHTML(cur.usd, "USD"), vs(cur.usd, prev.usd)) +
+      kpi("Pagos verificados", nf0.format(total), cur.created ? nf0.format(Math.round(rate)) + " % de las órdenes creadas" : "Sin órdenes en " + monthName) +
+      kpi("Verificación promedio", avg ? secs(avg) : "—", avgBits.length ? avgBits.join(" · ") : "Aún sin pagos verificados") +
       "</dl></section>" +
 
       (review.length ? '<section class="sheet" style="margin-top:20px;border-color:#F1D9B0;background:#FFFCF6"><div class="sheet-head" style="border:0">' +
         "<div><h2>" + review.length + (review.length === 1 ? " pago en revisión" : " pagos en revisión") + '</h2><p class="muted" style="font-size:13.5px;margin-top:2px">' +
-        esc(review[0].id) + " · el monto recibido no coincide con la orden. Revisalo antes de entregar el pedido.</p></div>" +
+        esc(review[0].id) + " · " + esc(review[0].reviewReason || "el pago no coincide exactamente con la orden") + ". Revisalo antes de entregar el pedido.</p></div>" +
         '<button class="btn btn-ghost btn-sm" type="button" data-open-order="' + esc(review[0].id) + '">Revisar</button></div></section>' : "") +
 
       '<section class="sheet"><div class="sheet-head"><h2>Pagos verificados<span class="sub">Últimos 30 días</span></h2>' +
@@ -385,26 +434,34 @@
 
       '<div class="split"><section class="sheet"><div class="sheet-head"><h2>Últimas órdenes</h2><a class="btn-text" href="#/ordenes">Ver todas</a></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Orden</th><th>Cliente</th><th>Método</th><th class="r">Monto</th><th>Estado</th></tr></thead><tbody>' +
-      D.orders.slice(0, 7).map(function (o) {
+      (D.orders.length ? D.orders.slice(0, 7).map(function (o) {
         return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small></div></td>" +
-          '<td data-m="hide">' + esc(o.customer) + '</td><td data-m="hide">' + methodTag(o.method) + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
-      }).join("") + "</tbody></table></div></section>" +
+          '<td data-m="hide">' + esc(o.customer || "—") + '</td><td data-m="hide">' + methodTag(o.method) + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
+      }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Cada pago que inicie un cliente desde un link o por la API aparece acá con su estado.</p><a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a></div></td></tr>') +
+      "</tbody></table></div></section>" +
 
-      '<div><section class="sheet"><div class="sheet-head"><h2>Por método<span class="sub">Diciembre</span></h2></div><div class="sheet-body">' +
-      '<div class="split-bar" role="img" aria-label="Transferencia ' + Math.round(cur.tCount / total * 100) + " %, Binance Pay " + Math.round(cur.bCount / total * 100) + ' %">' +
-      '<span class="sw-transfer" style="width:' + (cur.tCount / total * 100) + '%"></span><span class="sw-binance" style="width:' + (cur.bCount / total * 100) + '%"></span></div>' +
-      '<ul class="method-list"><li><i class="sw-transfer"></i><span class="m-name">Transferencia bancaria</span><span class="m-val">' + money(cur.pyg, "PYG") + '</span><span class="m-sub">' + nf0.format(cur.tCount) + " pagos · " + Math.round(cur.tCount / total * 100) + " %</span></li>" +
-      '<li><i class="sw-binance"></i><span class="m-name">Binance Pay</span><span class="m-val">' + money(cur.usd, "USD") + '</span><span class="m-sub">' + nf0.format(cur.bCount) + " pagos · " + Math.round(cur.bCount / total * 100) + " %</span></li></ul>" +
+      '<div><section class="sheet"><div class="sheet-head"><h2>Por método<span class="sub">' + monthName.charAt(0).toUpperCase() + monthName.slice(1) + '</span></h2></div><div class="sheet-body">' +
+      '<div class="split-bar" role="img" aria-label="Transferencia ' + Math.round(pct(cur.tCount)) + " %, Binance Pay " + Math.round(pct(cur.bCount)) + ' %">' +
+      '<span class="sw-transfer" style="width:' + pct(cur.tCount) + '%"></span><span class="sw-binance" style="width:' + pct(cur.bCount) + '%"></span></div>' +
+      '<ul class="method-list"><li><i class="sw-transfer"></i><span class="m-name">Transferencia bancaria</span><span class="m-val">' + money(cur.pyg, "PYG") + '</span><span class="m-sub">' + nf0.format(cur.tCount) + " pagos · " + Math.round(pct(cur.tCount)) + " %</span></li>" +
+      '<li><i class="sw-binance"></i><span class="m-name">Binance Pay</span><span class="m-val">' + money(cur.usd, "USD") + '</span><span class="m-sub">' + nf0.format(cur.bCount) + " pagos · " + Math.round(pct(cur.bCount)) + " %</span></li></ul>" +
       "</div></section>" +
-      '<section class="sheet"><div class="sheet-head"><h2>Lectura de pagos</h2><a class="btn-text" href="#/comercio">Gestionar</a></div><ul class="channel-list">' +
-      '<li><div><div class="ch-name">Correo bancario</div><div class="ch-meta">' + esc(D.channels.mailbox.address) + " · " + D.channels.mailbox.lastRead + '</div></div><span class="status st-ok">Conectado</span></li>' +
-      '<li><div><div class="ch-name">Binance Pay</div><div class="ch-meta">Pay ID ' + esc(D.channels.binance.payId) + " · " + D.channels.binance.lastSync + '</div></div><span class="status st-ok">Conectado</span></li>' +
-      '<li><div><div class="ch-name">Webhook</div><div class="ch-meta">' + D.deliveries.filter(function (d) { return d.code !== 200; }).length + ' entregas con error en 24 h</div></div><span class="status st-review">Con errores</span></li>' +
+      '<section class="sheet"><div class="sheet-head"><h2>Canales de cobro</h2><a class="btn-text" href="#/comercio">Gestionar</a></div><ul class="channel-list">' +
+      '<li><div><div class="ch-name">Cuentas bancarias</div><div class="ch-meta">' + (D.channels.bank.length ? D.channels.bank.length + (D.channels.bank.length === 1 ? " cuenta registrada" : " cuentas registradas") : "Ninguna cuenta registrada") + '</div></div>' + chPill(D.channels.bank.length > 0) + "</li>" +
+      '<li><div><div class="ch-name">Correo bancario</div><div class="ch-meta">' + (D.channels.mailbox.address ? esc(D.channels.mailbox.address) : "Sin correo configurado") + '</div></div>' + chPill(!!D.channels.mailbox.address) + "</li>" +
+      '<li><div><div class="ch-name">Binance Pay</div><div class="ch-meta">' + (D.channels.binance ? "Pay ID " + esc(D.channels.binance.payId) : "Sin Pay ID configurado") + '</div></div>' + chPill(!!D.channels.binance) + "</li>" +
+      '<li><div><div class="ch-name">Webhook</div><div class="ch-meta">' + (hook === null ? "Sin URL de destino" : hook ? hook + " entregas con error recientes" : "Sin errores de entrega") + '</div></div>' + (hook === null ? chPill(false) : hook ? '<span class="status st-review">Con errores</span>' : chPill(true)) + "</li>" +
       "</ul></section></div></div>";
 
+    const resume = $("[data-resume]");
+    if (resume) resume.addEventListener("click", async function () {
+      const r = await attempt(function () { return window.PN_API.merchant({ status: "active" }); }, "Comercio reactivado");
+      if (r.ok) { D.merchant.status = "active"; views.dashboard(); }
+    });
     mountChart($("[data-chart-main]"), {
       label: "Pagos verificados por día, últimos 30 días",
-      colors: ["#024BE5", "#D97A06"],
+      colors: ["#024BE5", "#D97A06"], integer: true,
+      empty: "Todavía no hay pagos verificados en los últimos 30 días.",
       data: last30.map(function (d) {
         return {
           label: dateShort(d.date),
@@ -414,6 +471,7 @@
       })
     });
   };
+  function chPill(on) { return on ? '<span class="status st-ok">Configurado</span>' : '<span class="status st-off">Sin configurar</span>'; }
   function kpi(label, value, foot) {
     return '<div class="kpi"><dt>' + label + "</dt><dd>" + value + '</dd><div class="kpi-foot">' + foot + "</div></div>";
   }
@@ -425,21 +483,27 @@
     const prevDays = D.daily.slice(-statsRange * 2, -statsRange);
     const s = sumDays(days), p = sumDays(prevDays);
     const verified = s.tCount + s.bCount;
-    const detected = verified + s.failed + Math.round(verified * 0.03);
-    const conv = verified / s.created * 100;
-    const pConv = (p.tCount + p.bCount) / (p.created || 1) * 100;
+    const from = days[0].date;
+    const inRange = D.orders.filter(function (o) { return toLocal(o.createdAt).toISOString().slice(0, 10) >= from; });
+    const detected = inRange.filter(function (o) { return o.status === "verified" || o.status === "review" || o.status === "rejected"; }).length;
+    const expired = inRange.filter(function (o) { return o.status === "expired"; }).length;
+    const conv = s.created ? verified / s.created * 100 : 0;
+    const pConv = p.created ? (p.tCount + p.bCount) / p.created * 100 : 0;
 
     const buckets = [["Menos de 10 s", 0, 10], ["10 a 30 s", 10, 30], ["30 s a 1 min", 30, 60], ["1 a 2 min", 60, 120], ["Más de 2 min", 120, 1e9]];
-    const vs = D.orders.filter(function (o) { return o.verifySeconds; });
+    const vs = inRange.filter(function (o) { return o.verifySeconds; });
     const bucketCounts = buckets.map(function (b) { return vs.filter(function (o) { return o.verifySeconds >= b[1] && o.verifySeconds < b[2]; }).length; });
     const bMax = Math.max.apply(null, bucketCounts);
 
-    const top = D.products.map(function (pr) {
-      return { p: pr, revenue: pr.price * pr.sold * statsRange / 90 };
-    }).sort(function (a, b) {
-      const av = a.p.currency === "USD" ? a.revenue * 7350 : a.revenue;
-      const bv = b.p.currency === "USD" ? b.revenue * 7350 : b.revenue;
-      return bv - av;
+    const byProduct = {};
+    inRange.forEach(function (o) {
+      if (o.status !== "verified") return;
+      const key = o.productId || o.product || "—";
+      const r = byProduct[key] || (byProduct[key] = { name: o.product || "Pago sin producto", units: 0, rev: { PYG: 0, USD: 0 } });
+      r.units += o.qty; r.rev[o.currency] += o.amount;
+    });
+    const top = Object.keys(byProduct).map(function (k) { return byProduct[k]; }).sort(function (a, b) {
+      return (b.rev.PYG + b.rev.USD * 7350) - (a.rev.PYG + a.rev.USD * 7350);
     }).slice(0, 6);
 
     view.innerHTML =
@@ -449,9 +513,9 @@
       "</div></div></div>" +
 
       '<section class="sheet"><dl class="kpis">' +
-      kpi("Órdenes creadas", nf0.format(s.created), delta(s.created, p.created) + " período anterior") +
-      kpi("Pagos verificados", nf0.format(verified), delta(verified, p.tCount + p.bCount) + " período anterior") +
-      kpi("Conversión", nf2.format(conv).replace(/,?0+$/, "") + " %", (conv >= pConv ? '<span class="delta up">+' : '<span class="delta down">−') + Math.abs(conv - pConv).toFixed(1).replace(".", ",") + " pts</span> período anterior") +
+      kpi("Órdenes creadas", nf0.format(s.created), p.created ? delta(s.created, p.created) + " período anterior" : "Sin órdenes en el período anterior") +
+      kpi("Pagos verificados", nf0.format(verified), (p.tCount + p.bCount) ? delta(verified, p.tCount + p.bCount) + " período anterior" : "Sin pagos en el período anterior") +
+      kpi("Conversión", s.created ? nf2.format(conv).replace(/,?0+$/, "") + " %" : "—", s.created && p.created ? (conv >= pConv ? '<span class="delta up">+' : '<span class="delta down">−') + Math.abs(conv - pConv).toFixed(1).replace(".", ",") + " pts</span> período anterior" : "Órdenes verificadas sobre creadas") +
       kpi("Rechazados", nf0.format(s.failed), "Comprobantes duplicados o montos distintos") +
       "</dl></section>" +
 
@@ -464,29 +528,32 @@
       funnelRow("Órdenes creadas", s.created, s.created) +
       funnelRow("Pago detectado", detected, s.created) +
       funnelRow("Pago verificado", verified, s.created) +
-      '<p class="muted" style="font-size:13px;margin-top:14px">' + nf0.format(s.created - detected) + " órdenes vencieron sin recibir pago.</p></div></section>" +
-      '<section class="sheet"><div class="sheet-head"><h2>Tiempo de verificación</h2><span class="muted" style="font-size:13px">Últimas ' + vs.length + " órdenes</span></div><div class=\"sheet-body\">" +
-      buckets.map(function (b, i) { return funnelRow(b[0], bucketCounts[i], bMax, true); }).join("") +
+      '<p class="muted" style="font-size:13px;margin-top:14px">' + nf0.format(expired) + (expired === 1 ? " orden venció" : " órdenes vencieron") + " sin recibir pago.</p></div></section>" +
+      '<section class="sheet"><div class="sheet-head"><h2>Tiempo de verificación</h2><span class="muted" style="font-size:13px">' + vs.length + (vs.length === 1 ? " orden" : " órdenes") + "</span></div><div class=\"sheet-body\">" +
+      (vs.length ? buckets.map(function (b, i) { return funnelRow(b[0], bucketCounts[i], bMax, true); }).join("") : '<div class="chart-empty">Aún no hay pagos verificados en este período.</div>') +
       "</div></section></div>" +
 
       '<section class="sheet"><div class="sheet-head"><h2>Productos más vendidos</h2><a class="btn-text" href="#/productos">Ver catálogo</a></div>' +
-      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Producto</th><th class="r">Unidades</th><th class="r">Precio</th><th class="r">Ingresos</th></tr></thead><tbody>' +
-      top.map(function (t) {
-        const units = Math.max(1, Math.round(t.p.sold * statsRange / 90));
-        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + initials(t.p.name) + "</span><div class=\"cell-2\"><strong>" + esc(t.p.name) + '</strong><small class="mono">' + t.p.sku + "</small></div></div></td>" +
-          '<td class="r num">' + units + ' u.</td><td class="r num" data-m="hide">' + money(t.p.price, t.p.currency) + '</td><td class="amount" data-m="end">' + moneyHTML(t.p.price * units, t.p.currency) + "</td></tr>";
-      }).join("") + "</tbody></table></div></section>";
+      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Producto</th><th class="r">Unidades</th><th class="r">Ingresos</th></tr></thead><tbody>' +
+      (top.length ? top.map(function (t) {
+        const rev = [];
+        if (t.rev.PYG) rev.push(moneyHTML(t.rev.PYG, "PYG"));
+        if (t.rev.USD) rev.push(moneyHTML(t.rev.USD, "USD"));
+        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(t.name)) + "</span><div class=\"cell-2\"><strong>" + esc(t.name) + "</strong></div></div></td>" +
+          '<td class="r num">' + t.units + ' u.</td><td class="amount" data-m="end">' + rev.join(" + ") + "</td></tr>";
+      }).join("") : '<tr><td colspan="3"><div class="empty-block"><strong>Sin ventas en este período</strong><p>Los productos con pagos verificados se ordenan acá por ingresos.</p></div></td></tr>') +
+      "</tbody></table></div></section>";
 
     $$("[data-range]").forEach(function (b) {
       b.addEventListener("click", function () { statsRange = +b.dataset.range; views.estadisticas(); });
     });
     const fmtLabel = function (d) { return statsRange <= 7 ? DAYS[toLocal(d.date).getUTCDay()].slice(0, 3) + " " + toLocal(d.date).getUTCDate() : dateShort(d.date); };
     mountChart($("[data-chart-pyg]"), {
-      label: "Monto cobrado por transferencia por día", colors: ["#024BE5"], height: 210, format: compact,
+      label: "Monto cobrado por transferencia por día", colors: ["#024BE5"], height: 210, format: compact, empty: "Sin cobros por transferencia en este período.",
       data: days.map(function (d) { return { label: fmtLabel(d), values: [d.transfer.pyg], tip: "<strong>" + dateLong(d.date) + '</strong><div class="row"><span>' + d.transfer.count + ' pagos</span><span>' + money(d.transfer.pyg, "PYG") + "</span></div>" }; })
     });
     mountChart($("[data-chart-usd]"), {
-      label: "Monto cobrado por Binance Pay por día", colors: ["#D97A06"], height: 210,
+      label: "Monto cobrado por Binance Pay por día", colors: ["#D97A06"], height: 210, empty: "Sin cobros por Binance Pay en este período.",
       data: days.map(function (d) { return { label: fmtLabel(d), values: [d.binance.usd], tip: "<strong>" + dateLong(d.date) + '</strong><div class="row"><span>' + d.binance.count + ' pagos</span><span>' + money(d.binance.usd, "USD") + "</span></div>" }; })
     });
   };
@@ -499,136 +566,183 @@
 
   /* ---------- Mi comercio ---------- */
   views.comercio = function () {
-    const m = D.merchant, c = D.channels;
+    const m = D.merchant;
     view.innerHTML =
       '<div class="page-head"><div><h1>Mi comercio</h1><p>Datos que ven tus clientes al pagar y cuentas donde recibís el dinero.</p></div></div>' +
-      '<section class="sheet"><div class="merchant-head"><div class="merchant-logo" aria-hidden="true">K</div><div><h2 data-merchant-name>' + esc(m.tradeName) + "</h2>" +
-      "<dl><div><dt>RUC</dt><dd>" + esc(m.ruc) + "</dd></div><div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
-      '<span class="status st-ok">Comercio verificado</span></div></section>' +
+      '<section class="sheet"><div class="merchant-head"><div class="merchant-logo" aria-hidden="true">' + esc(m.initial) + '</div><div><h2 data-merchant-name>' + esc(m.tradeName) + "</h2>" +
+      "<dl>" + (m.ruc ? "<div><dt>RUC</dt><dd>" + esc(m.ruc) + "</dd></div>" : "") + "<div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
+      '<span class="status ' + (m.status === "paused" ? "st-off" : "st-ok") + '">' + (m.status === "paused" ? "Pausado" : "Activo") + "</span></div></section>" +
 
       '<section class="sheet"><div class="sheet-head"><h2>Cuentas de cobro</h2><button class="btn btn-ghost btn-sm" type="button" data-add-account>' + ICON.plus + "Agregar cuenta bancaria</button></div>" +
       '<ul class="acct-list" data-accounts></ul></section>' +
 
       '<section class="sheet"><div class="sheet-head"><h2>Datos del comercio</h2></div><form novalidate data-merchant-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Aparece en tus links de pago." }) +
-      field({ name: "legalName", label: "Razón social", value: m.legalName, rules: "required" }) +
-      field({ name: "ruc", label: "RUC", value: m.ruc, rules: "required ruc", attrs: ' inputmode="numeric"' }) +
+      field({ name: "legalName", label: "Razón social", value: m.legalName }) +
+      field({ name: "ruc", label: "RUC", value: m.ruc, rules: "rucopt", attrs: ' inputmode="numeric" placeholder="80012345-6"' }) +
       field({ name: "category", label: "Rubro", type: "select", value: m.category, options: ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"] }) +
       field({ name: "email", label: "Correo de contacto", type: "email", value: m.email, rules: "required email" }) +
       field({ name: "phone", label: "Teléfono", type: "tel", value: m.phone, rules: "phone" }) +
       field({ name: "website", label: "Sitio web", type: "url", value: m.website, rules: "url", placeholder: "https://" }) +
-      field({ name: "city", label: "Ciudad", value: m.city, rules: "required" }) +
+      field({ name: "city", label: "Ciudad", value: m.city }) +
       field({ name: "address", label: "Dirección", value: m.address, full: true }) +
-      '</div></div><div class="form-actions"><span class="note">Los cambios de razón social y RUC se revisan en 24 horas hábiles.</span><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar cambios</button></div></form></section>';
+      '</div></div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar cambios</button></div></form></section>';
 
     renderAccounts();
-    bindForm($("[data-merchant-form]"), function (fd) {
-      m.tradeName = fd.get("tradeName"); m.legalName = fd.get("legalName"); m.ruc = fd.get("ruc"); m.category = fd.get("category");
-      m.email = fd.get("email"); m.phone = fd.get("phone"); m.website = fd.get("website"); m.city = fd.get("city"); m.address = fd.get("address");
+    bindForm($("[data-merchant-form]"), async function (fd, form) {
+      const patch = { tradeName: fd.get("tradeName").trim(), legalName: fd.get("legalName").trim(), ruc: fd.get("ruc").trim(), category: fd.get("category"), email: fd.get("email").trim(), phone: fd.get("phone").trim(), website: fd.get("website").trim(), city: fd.get("city").trim(), address: fd.get("address").trim() };
+      const r = await submitting(form, function () { return window.PN_API.merchant(patch); }, "Datos del comercio guardados");
+      if (!r.ok) return;
+      Object.assign(m, patch);
+      m.initial = (m.tradeName.charAt(0) || "P").toUpperCase();
       $("[data-merchant-name]").textContent = m.tradeName;
       bindText();
-      toast("Datos del comercio guardados");
     });
     $("[data-add-account]").addEventListener("click", openAccountForm);
   };
   function renderAccounts() {
     const c = D.channels;
     $("[data-accounts]").innerHTML =
-      c.bank.map(function (a) {
+      (c.bank.length ? c.bank.map(function (a) {
         return '<li><span class="acct-icon">' + ICON.bank + '</span><div><div class="a-title">' + esc(a.bank) + " · " + (a.currency === "USD" ? "Dólares" : "Guaraníes") + '</div><div class="a-sub">' + esc(a.type) + " " + maskNumber(a.number) + " · " + esc(a.holder) + "</div></div>" +
           '<div class="a-end"><span class="status st-ok">Activa</span><button class="btn-text danger" type="button" data-remove-acct="' + a.id + '">Quitar</button></div></li>';
-      }).join("") +
-      '<li><span class="acct-icon mail">' + ICON.mail + '</span><div><div class="a-title">Correo de avisos bancarios</div><div class="a-sub">' + esc(c.mailbox.address) + " · " + c.mailbox.read24h + " avisos leídos en 24 h</div></div>" +
-      '<div class="a-end"><span class="status st-ok">Conectado</span></div></li>' +
-      '<li><span class="acct-icon binance">' + ICON.binance + '</span><div><div class="a-title">Binance Pay</div><div class="a-sub">Pay ID ' + esc(c.binance.payId) + " · " + esc(c.binance.nickname) + " · clave de " + c.binance.keyLabel.toLowerCase() + "</div></div>" +
-      '<div class="a-end"><span class="status st-ok">Conectado</span></div></li>';
+      }).join("") : '<li><span class="acct-icon">' + ICON.bank + '</span><div><div class="a-title">Cuenta bancaria</div><div class="a-sub">Agregá la cuenta donde querés recibir las transferencias.</div></div></li>') +
+      '<li><span class="acct-icon mail">' + ICON.mail + '</span><div><div class="a-title">Correo de avisos bancarios</div><div class="a-sub">' + (c.mailbox.address ? esc(c.mailbox.address) : "Sin correo configurado") + "</div></div>" +
+      '<div class="a-end">' + (c.mailbox.address ? '<span class="status st-ok">Configurado</span>' : "") + '<button class="btn-text" type="button" data-edit-mailbox>' + (c.mailbox.address ? "Cambiar" : "Configurar") + "</button></div></li>" +
+      '<li><span class="acct-icon binance">' + ICON.binance + '</span><div><div class="a-title">Binance Pay</div><div class="a-sub">' + (c.binance ? "Pay ID " + esc(c.binance.payId) + (c.binance.nickname ? " · " + esc(c.binance.nickname) : "") : "Sin Pay ID configurado") + "</div></div>" +
+      '<div class="a-end">' + (c.binance ? '<span class="status st-ok">Configurado</span>' : "") + '<button class="btn-text" type="button" data-edit-binance>' + (c.binance ? "Cambiar" : "Configurar") + "</button>" + (c.binance ? '<button class="btn-text danger" type="button" data-remove-binance>Quitar</button>' : "") + "</div></li>";
     $$("[data-remove-acct]").forEach(function (b) {
       b.addEventListener("click", function () {
         const acc = c.bank.find(function (a) { return a.id === b.dataset.removeAcct; });
-        confirmAction("Quitar cuenta", "Las órdenes nuevas dejarán de mostrar " + acc.bank + " " + maskNumber(acc.number) + ". Las órdenes abiertas se siguen verificando.", "Quitar cuenta", function () {
-          c.bank = c.bank.filter(function (a) { return a !== acc; });
-          renderAccounts(); toast("Cuenta quitada");
+        confirmAction("Quitar cuenta", "Las órdenes nuevas dejarán de mostrar " + acc.bank + " " + maskNumber(acc.number) + ". Las órdenes abiertas se siguen verificando.", "Quitar cuenta", async function () {
+          const r = await attempt(function () { return window.PN_API.removeBank(acc.id); }, "Cuenta quitada");
+          if (r.ok) { c.bank = c.bank.filter(function (a) { return a !== acc; }); renderAccounts(); }
         });
       });
     });
+    $("[data-edit-mailbox]").addEventListener("click", openMailboxForm);
+    $("[data-edit-binance]").addEventListener("click", openBinanceForm);
+    const rb = $("[data-remove-binance]");
+    if (rb) rb.addEventListener("click", function () {
+      confirmAction("Quitar Binance Pay", "Tus órdenes nuevas dejarán de ofrecer Binance Pay como método.", "Quitar", async function () {
+        const r = await attempt(function () { return window.PN_API.removeBinance(); }, "Binance Pay quitado");
+        if (r.ok) { c.binance = null; renderAccounts(); }
+      });
+    });
+  }
+  function openMailboxForm() {
+    openDrawer("Correo de avisos bancarios",
+      '<form novalidate data-mb-form><div class="form-grid">' +
+      field({ name: "address", label: "Correo que recibe los avisos del banco", type: "email", full: true, rules: "required email", value: D.channels.mailbox.address, hint: "Es la casilla donde tu banco te notifica cada transferencia recibida." }) +
+      '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
+      function (body) {
+        $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+        bindForm($("[data-mb-form]", body), async function (fd, form) {
+          const address = fd.get("address").trim();
+          const r = await submitting(form, function () { return window.PN_API.mailbox(address); }, "Correo guardado");
+          if (r.ok) { D.channels.mailbox.address = address; closeDrawer(); renderAccounts(); }
+        });
+      });
+  }
+  function openBinanceForm() {
+    const b = D.channels.binance;
+    openDrawer("Binance Pay",
+      '<form novalidate data-bn-form><div class="form-grid">' +
+      field({ name: "payId", label: "Pay ID", full: true, rules: "required payid", value: b ? b.payId : "", attrs: ' inputmode="numeric" autocomplete="off"', hint: "Lo encontrás en Binance, en Pay, dentro de tu perfil." }) +
+      field({ name: "nickname", label: "Nombre visible", full: true, value: b ? b.nickname : "", hint: "Opcional" }) +
+      '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
+      function (body) {
+        $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+        bindForm($("[data-bn-form]", body), async function (fd, form) {
+          const r = await submitting(form, function () { return window.PN_API.binance(fd.get("payId").trim(), fd.get("nickname").trim()); }, "Binance Pay guardado");
+          if (r.ok) { D.channels.binance = r.value; closeDrawer(); renderAccounts(); }
+        });
+      });
   }
   function openAccountForm() {
     openDrawer("Agregar cuenta bancaria",
       '<form novalidate data-acct-form><div class="form-grid">' +
       field({ name: "bank", label: "Banco", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un banco"], "ueno bank", "Banco Itaú Paraguay", "Banco Continental", "Visión Banco", "Banco Basa", "Banco GNB", "Banco Atlas", "Banco Familiar", "Sudameris Bank"] }) +
-      field({ name: "holder", label: "Titular", value: D.merchant.legalName, rules: "required", full: true, hint: "Debe coincidir con la razón social o el RUC del comercio." }) +
+      field({ name: "holder", label: "Titular", value: D.merchant.legalName || D.merchant.tradeName, rules: "required", full: true, hint: "Debe coincidir con la razón social o el RUC del comercio." }) +
       field({ name: "type", label: "Tipo de cuenta", type: "select", options: ["Cuenta corriente", "Caja de ahorro"] }) +
       field({ name: "currency", label: "Moneda", type: "select", options: [["PYG", "Guaraníes"], ["USD", "Dólares"]] }) +
       field({ name: "number", label: "Número de cuenta", rules: "required account", full: true, attrs: ' inputmode="numeric" autocomplete="off"' }) +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Agregar cuenta</button></div></form>',
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
-        bindForm($("[data-acct-form]", body), function (fd) {
-          D.channels.bank.push({ id: "acc_" + Date.now(), bank: fd.get("bank"), holder: fd.get("holder"), number: fd.get("number").replace(/[\s-]/g, ""), currency: fd.get("currency"), type: fd.get("type"), status: "active" });
-          closeDrawer(); renderAccounts(); toast("Cuenta agregada");
+        bindForm($("[data-acct-form]", body), async function (fd, form) {
+          const acc = { bank: fd.get("bank"), holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), currency: fd.get("currency"), type: fd.get("type") };
+          const r = await submitting(form, function () { return window.PN_API.addBank(acc); }, "Cuenta agregada");
+          if (r.ok) { D.channels.bank.push(r.value); closeDrawer(); renderAccounts(); }
         });
       });
   }
 
   /* ---------- Mis productos ---------- */
   views.productos = function () {
+    const none = !D.products.length;
     view.innerHTML =
-      '<div class="page-head"><div><h1>Mis productos</h1><p>' + D.products.length + " productos · " + D.products.filter(function (p) { return p.active; }).length + " a la venta</p></div>" +
+      '<div class="page-head"><div><h1>Mis productos</h1><p>' + (none ? "Tu catálogo está vacío" : D.products.length + (D.products.length === 1 ? " producto" : " productos") + " · " + D.products.filter(function (p) { return p.active; }).length + " a la venta") + "</p></div>" +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new-product>' + ICON.plus + "Nuevo producto</button></div></div>" +
-      '<section class="sheet"><div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="p-q">Buscar producto</label><input id="p-q" type="search" placeholder="Nombre o SKU" data-p-q></div>' +
-      '<div class="field-inline"><label class="sr-only" for="p-f">Estado</label><select id="p-f" data-p-f><option value="">Todos</option><option value="on">A la venta</option><option value="off">Pausados</option><option value="low">Stock bajo</option></select></div></div>' +
+      '<section class="sheet">' + (none ? "" : '<div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="p-q">Buscar producto</label><input id="p-q" type="search" placeholder="Nombre o SKU" data-p-q></div>' +
+      '<div class="field-inline"><label class="sr-only" for="p-f">Estado</label><select id="p-f" data-p-f><option value="">Todos</option><option value="on">A la venta</option><option value="off">Pausados</option><option value="low">Stock bajo</option></select></div></div>') +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Producto</th><th class="r">Precio</th><th class="r">Stock</th><th class="r">Vendidos</th><th>A la venta</th><th></th></tr></thead><tbody data-p-rows></tbody></table></div></section>';
     const draw = function () {
-      const q = $("[data-p-q]").value.trim().toLowerCase(), f = $("[data-p-f]").value;
+      const q = none ? "" : $("[data-p-q]").value.trim().toLowerCase(), f = none ? "" : $("[data-p-f]").value;
       const list = D.products.filter(function (p) {
         if (q && (p.name + " " + p.sku).toLowerCase().indexOf(q) < 0) return false;
         if (f === "on" && !p.active) return false;
         if (f === "off" && p.active) return false;
-        if (f === "low" && p.stock > 10) return false;
+        if (f === "low" && (p.stock == null || p.stock > 10)) return false;
         return true;
       });
       $("[data-p-rows]").innerHTML = list.length ? list.map(function (p) {
-        const st = p.stock === 0 ? '<span class="stock-out">Sin stock</span>' : p.stock <= 10 ? '<span class="stock-low">' + p.stock + " u.</span>" : p.stock + " u.";
-        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + initials(p.name) + '</span><div class="cell-2"><strong>' + esc(p.name) + '</strong><small class="mono">' + esc(p.sku) + "</small></div></div></td>" +
+        const st = p.stock == null ? '<span class="muted">Sin control</span>' : p.stock === 0 ? '<span class="stock-out">Sin stock</span>' : p.stock <= 10 ? '<span class="stock-low">' + p.stock + " u.</span>" : p.stock + " u.";
+        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + "</div></div></td>" +
           '<td class="amount">' + moneyHTML(p.price, p.currency) + '</td><td class="r num" data-m="end">' + st + '</td><td class="r num" data-m="hide">' + p.sold + "</td>" +
           '<td><label class="switch"><input type="checkbox" data-toggle-product="' + p.id + '"' + (p.active ? " checked" : "") + ' aria-label="' + esc(p.name) + ' a la venta"><span></span></label></td>' +
           '<td class="r" data-m="end"><button class="btn-text" type="button" data-edit-product="' + p.id + '">Editar</button></td></tr>';
-      }).join("") : '<tr><td colspan="6"><div class="empty"><strong>Sin resultados</strong>Probá con otro nombre o SKU.</div></td></tr>';
+      }).join("") : none
+        ? '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no cargaste productos</strong><p>Un producto guarda el nombre y el precio para usarlos en tus links de pago.</p><button class="btn btn-primary btn-sm" type="button" data-new-product>Crear el primero</button></div></td></tr>'
+        : '<tr><td colspan="6"><div class="empty"><strong>Sin resultados</strong>Probá con otro nombre o SKU.</div></td></tr>';
       $$("[data-toggle-product]").forEach(function (i) {
-        i.addEventListener("change", function () {
+        i.addEventListener("change", async function () {
           const p = D.products.find(function (x) { return x.id === i.dataset.toggleProduct; });
-          p.active = i.checked; toast(p.name + (p.active ? " ahora está a la venta" : " quedó pausado"));
+          const r = await attempt(function () { return window.PN_API.toggleProduct(p.id, i.checked); }, p.name + (i.checked ? " ahora está a la venta" : " quedó pausado"));
+          if (r.ok) p.active = i.checked; else i.checked = p.active;
         });
       });
       $$("[data-edit-product]").forEach(function (b) { b.addEventListener("click", function () { productForm(D.products.find(function (x) { return x.id === b.dataset.editProduct; })); }); });
+      $$("[data-new-product]", $("[data-p-rows]")).forEach(function (b) { b.addEventListener("click", function () { productForm(null); }); });
     };
-    $("[data-p-q]").addEventListener("input", draw);
-    $("[data-p-f]").addEventListener("change", draw);
+    if (!none) { $("[data-p-q]").addEventListener("input", draw); $("[data-p-f]").addEventListener("change", draw); }
     $("[data-new-product]").addEventListener("click", function () { productForm(null); });
     draw();
   };
   function productForm(p) {
     const isNew = !p;
-    p = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: "", active: true, sold: 0 };
+    const base = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: null, active: true, sold: 0, description: "" };
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
-      field({ name: "name", label: "Nombre", value: p.name, rules: "required", full: true }) +
-      field({ name: "sku", label: "SKU", value: p.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
-      field({ name: "stock", label: "Stock", value: p.stock, rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si no controlás stock" }) +
-      '<div class="field full"><label for="f-price">Precio</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (p.currency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (p.currency === "USD" ? " selected" : "") + '>US$</option></select>' +
-      '<input class="input" id="f-price" name="price" inputmode="decimal" value="' + esc(p.price) + '" data-rules="required positive"></div><span class="err" role="alert"></span></div>' +
-      field({ name: "description", label: "Descripción", type: "textarea", full: true, value: p.description || "", hint: "Se muestra en el link de pago." }) +
-      '<label class="check full"><input type="checkbox" name="active"' + (p.active ? " checked" : "") + "><span>A la venta<small>Si lo pausás, sus links de pago dejan de aceptar órdenes.</small></span></label>" +
+      field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
+      field({ name: "sku", label: "SKU", value: base.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
+      field({ name: "stock", label: "Stock", value: base.stock == null ? "" : base.stock, rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si no controlás stock" }) +
+      '<div class="field full"><label for="f-price">Precio</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (base.currency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (base.currency === "USD" ? " selected" : "") + '>US$</option></select>' +
+      '<input class="input" id="f-price" name="price" inputmode="decimal" value="' + esc(String(base.price).replace(".", ",")) + '" data-rules="required positive"></div><span class="err" role="alert"></span></div>' +
+      field({ name: "description", label: "Descripción", type: "textarea", full: true, value: base.description || "", hint: "Se muestra en el link de pago." }) +
+      '<label class="check full"><input type="checkbox" name="active"' + (base.active ? " checked" : "") + "><span>A la venta<small>Si lo pausás, sus links de pago dejan de aceptar órdenes.</small></span></label>" +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (isNew ? "Crear producto" : "Guardar") + "</button></div></form>",
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         const sku = body.querySelector('[name="sku"]');
         sku.addEventListener("input", function () { sku.value = sku.value.toUpperCase(); });
-        bindForm($("[data-prod-form]", body), function (fd) {
+        bindForm($("[data-prod-form]", body), async function (fd, form) {
           const price = Number(String(fd.get("price")).replace(/\./g, "").replace(",", "."));
-          Object.assign(p, { name: fd.get("name").trim(), sku: fd.get("sku") || "—", price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? 999 : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description") });
-          if (isNew) { p.id = "prd_" + Date.now(); D.products.unshift(p); }
-          closeDrawer(); views.productos(); toast(isNew ? "Producto creado" : "Producto actualizado");
+          const draft = { id: isNew ? null : p.id, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim() };
+          const r = await submitting(form, function () { return window.PN_API.saveProduct(draft); }, isNew ? "Producto creado" : "Producto actualizado", { "23505": "Ya tenés un producto con ese SKU." });
+          if (!r.ok) return;
+          if (isNew) D.products.unshift(r.value); else Object.assign(p, r.value);
+          closeDrawer(); views.productos();
         });
       });
   }
@@ -643,13 +757,13 @@
       '<div class="form-grid">' +
       field({ name: "title", label: "Concepto", rules: "required", full: true, placeholder: "Ej.: Parlante Ñandutí · color arena" }) +
       '<div class="field"><span class="label">Monto</span><div class="seg" role="group" aria-label="Tipo de monto"><button type="button" data-amount-mode="fixed" aria-pressed="true">Fijo</button><button type="button" data-amount-mode="open" aria-pressed="false">Lo define el cliente</button></div></div>' +
-      '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG">Gs.</option><option value="USD">US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
+      '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (D.merchant.defaultCurrency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (D.merchant.defaultCurrency === "USD" ? " selected" : "") + '>US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
       '<div class="field full"><span class="label">Métodos aceptados</span><div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:2px"><label class="check"><input type="checkbox" name="methods" value="transfer" checked><span>Transferencia bancaria</span></label><label class="check"><input type="checkbox" name="methods" value="binance" checked><span>Binance Pay</span></label></div><span class="err" role="alert">Elegí al menos un método.</span></div>' +
       field({ name: "slug", label: "Dirección del link", rules: "required slug", full: true, addon: esc(D.payBase), attrs: ' autocomplete="off"' }) +
       field({ name: "limit", label: "Límite de pagos", rules: "integer", hint: "Opcional", attrs: ' inputmode="numeric"' }) +
       field({ name: "expires", label: "Vence el", type: "date", hint: "Opcional", attrs: ' min="' + NOWL.toISOString().slice(0, 10) + '"' }) +
       '</div><div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px"><button class="btn btn-ghost btn-sm" type="button" data-cancel-create>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Crear link</button></div></form>' +
-      '<aside class="link-preview" aria-label="Así lo verá tu cliente"><div class="pay-card"><div class="pc-merchant"><span>K</span>' + esc(D.merchant.tradeName) + '</div><h3 data-pv-title>Concepto del pago</h3><div class="pc-amount" data-pv-amount>Gs. 0</div>' +
+      '<aside class="link-preview" aria-label="Así lo verá tu cliente"><div class="pay-card"><div class="pc-merchant"><span>' + esc(D.merchant.initial) + "</span>" + esc(D.merchant.tradeName) + '</div><h3 data-pv-title>Concepto del pago</h3><div class="pc-amount" data-pv-amount>Gs. 0</div>' +
       '<div class="pc-methods" data-pv-methods></div><div class="pc-foot"><img src="../assets/img/logo-mark.svg" alt="">Verificado por Paynext</div></div></aside></div></section>' +
 
       '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Link</th><th class="r">Monto</th><th>Métodos</th><th>Pagos</th><th>Vence</th><th>Activo</th></tr></thead><tbody data-link-rows></tbody></table></div></section>';
@@ -685,25 +799,29 @@
       $("[data-pv-methods]").innerHTML = ms.map(function (m) { return "<div>" + methodTag(m) + "</div>"; }).join("") || '<div class="muted">Elegí un método</div>';
     }
     preview();
-    bindForm(form, function (fd) {
+    const dupSlug = function () {
+      const f = form.elements.slug.closest(".field");
+      f.classList.add("is-invalid"); f.querySelector(".err").textContent = "Ya tenés un link con esa dirección.";
+      form.elements.slug.focus();
+    };
+    bindForm(form, async function (fd) {
       const slug = fd.get("slug");
-      if (D.links.some(function (l) { return l.slug === slug; })) {
-        const f = form.elements.slug.closest(".field");
-        f.classList.add("is-invalid"); f.querySelector(".err").textContent = "Ya tenés un link con esa dirección.";
-        form.elements.slug.focus(); return;
-      }
-      D.links.unshift({
-        id: "lnk_" + Date.now(), title: fd.get("title").trim(), slug: slug,
+      if (D.links.some(function (l) { return l.slug === slug; })) { dupSlug(); return; }
+      const link = {
+        title: fd.get("title").trim(), slug: slug,
         amount: mode === "open" ? null : Number(String(fd.get("amount")).replace(/\./g, "").replace(",", ".")),
-        currency: fd.get("currency"), methods: fd.getAll("methods"), uses: 0,
-        limit: fd.get("limit") ? Number(fd.get("limit")) : null, expires: fd.get("expires") || null, active: true, created: NOWL.toISOString().slice(0, 10)
-      });
+        currency: fd.get("currency"), methods: fd.getAll("methods"),
+        limit: fd.get("limit") ? Number(fd.get("limit")) : null, expires: fd.get("expires") || null
+      };
+      const r = await submitting(form, function () { return window.PN_API.addLink(link); }, null, { "23505": "Ya tenés un link con esa dirección." });
+      if (!r.ok) return;
+      D.links.unshift(r.value);
       form.reset(); slugTouched = false; setOpen(false); history.replaceState(null, "", "#/links");
       drawLinks(); copy("https://" + D.payBase + slug, "Link creado y");
     });
   };
   function drawLinks() {
-    $("[data-link-rows]").innerHTML = D.links.map(function (l) {
+    $("[data-link-rows]").innerHTML = D.links.length ? D.links.map(function (l) {
       const url = D.payBase + l.slug;
       const expired = l.expires && new Date(l.expires + "T23:59:59-03:00") < NOW;
       const full = l.limit && l.uses >= l.limit;
@@ -714,12 +832,15 @@
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
         '<td data-m="end">' + usage + '</td><td data-m="hide">' + (l.expires ? (expired ? '<span class="status st-off">Venció ' + dateShort(l.expires) + "</span>" : dateLong(l.expires)) : '<span class="muted">Sin vencimiento</span>') + "</td>" +
         '<td data-m="end">' + (full ? '<span class="status st-off">Completo</span>' : '<label class="switch"><input type="checkbox" data-toggle-link="' + l.id + '"' + (l.active && !expired ? " checked" : "") + (expired ? " disabled" : "") + ' aria-label="Link activo"><span></span></label>') + "</td></tr>";
-    }).join("");
+    }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no creaste links de pago</strong><p>Un link te permite cobrar sin programar nada: lo compartís y cada pago se verifica solo.</p><button class="btn btn-primary btn-sm" type="button" data-empty-create>Crear link</button></div></td></tr>';
+    const ec = $("[data-empty-create]");
+    if (ec) ec.addEventListener("click", function () { $("[data-toggle-create]").click(); });
     $$("[data-copy]", view).forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copy, "Link"); }); });
     $$("[data-toggle-link]").forEach(function (i) {
-      i.addEventListener("change", function () {
+      i.addEventListener("change", async function () {
         const l = D.links.find(function (x) { return x.id === i.dataset.toggleLink; });
-        l.active = i.checked; toast(l.active ? "Link activado" : "Link desactivado");
+        const r = await attempt(function () { return window.PN_API.toggleLink(l.id, i.checked); }, i.checked ? "Link activado" : "Link desactivado");
+        if (r.ok) l.active = i.checked; else i.checked = l.active;
       });
     });
   }
@@ -736,8 +857,9 @@
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Hora</th><th>Concepto</th><th>Destino</th><th>Referencia</th><th class="r">Monto</th><th class="r">Comisión</th></tr></thead><tbody data-m-rows></tbody></table></div>' +
       '<div class="table-foot" data-m-foot></div></section>';
     let rows = [];
+    const anyVerified = D.orders.some(function (o) { return o.status === "verified"; });
     const dest = function (o) {
-      if (o.method === "binance") return "Binance Pay · " + D.channels.binance.payId.slice(-4);
+      if (o.method === "binance") return D.channels.binance ? "Binance Pay · " + D.channels.binance.payId.slice(-4) : "Binance Pay";
       const acc = D.channels.bank.find(function (a) { return a.currency === o.currency; }) || D.channels.bank[0];
       return acc ? acc.bank + " " + maskNumber(acc.number) : "Cuenta bancaria";
     };
@@ -751,7 +873,7 @@
         return true;
       });
       const tot = { PYG: 0, USD: 0, fPYG: 0, fUSD: 0 };
-      rows.forEach(function (o) { tot[o.currency] += o.amount; tot["f" + o.currency] += D.fees.perVerification[o.currency]; });
+      rows.forEach(function (o) { tot[o.currency] += o.amount; tot["f" + o.currency] += o.fee || 0; });
       $("[data-sum]").innerHTML =
         "<div><dt>Recibido en guaraníes</dt><dd>" + moneyHTML(tot.PYG, "PYG") + "</dd></div>" +
         "<div><dt>Recibido en dólares</dt><dd>" + moneyHTML(tot.USD, "USD") + "</dd></div>" +
@@ -761,20 +883,23 @@
         const day = dayLabel(o.createdAt);
         if (day !== lastDay) { html += '<tr class="day-row"><td colspan="6">' + day + "</td></tr>"; lastDay = day; }
         html += '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td class="num" data-m="hide">' + time(o.createdAt) + "</td>" +
-          '<td><div class="cell-2"><strong>' + esc(o.customer) + "</strong><small>" + o.id + " · " + esc(o.product) + "</small></div></td>" +
+          '<td><div class="cell-2"><strong>' + esc(o.customer || o.id) + "</strong><small>" + o.id + (o.product ? " · " + esc(o.product) : "") + "</small></div></td>" +
           '<td data-m="hide">' + methodTag(o.method) + '<div class="muted" style="font-size:12.5px">' + esc(dest(o)) + "</div></td>" +
-          '<td data-m="hide"><span class="code-pill">' + esc(o.reference) + "</span></td>" +
+          '<td data-m="hide"><span class="code-pill">' + esc(o.reference || "—") + "</span></td>" +
           '<td class="amount credit" data-m="end">+' + moneyHTML(o.amount, o.currency) + "</td>" +
-          '<td class="r num debit" data-m="hide">−' + money(D.fees.perVerification[o.currency], o.currency) + "</td></tr>";
+          '<td class="r num debit" data-m="hide">' + (o.fee == null ? "—" : "−" + money(o.fee, o.currency)) + "</td></tr>";
       });
-      $("[data-m-rows]").innerHTML = html || '<tr><td colspan="6"><div class="empty"><strong>Sin movimientos</strong>No hay pagos verificados con esos filtros.</div></td></tr>';
-      $("[data-m-foot]").innerHTML = "<span>" + rows.length + " movimientos</span><span>El dinero llega directo a tus cuentas. Paynext no retiene fondos.</span>";
+      $("[data-m-rows]").innerHTML = html || (anyVerified
+        ? '<tr><td colspan="6"><div class="empty"><strong>Sin movimientos</strong>No hay pagos verificados con esos filtros.</div></td></tr>'
+        : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay movimientos</strong><p>Cuando se verifique el primer pago, aparece acá con su monto, referencia y destino.</p></div></td></tr>');
+      $("[data-m-foot]").innerHTML = "<span>" + rows.length + (rows.length === 1 ? " movimiento" : " movimientos") + "</span><span>El dinero llega directo a tus cuentas. Paynext no retiene fondos.</span>";
     };
     ["[data-m-q]", "[data-m-m]", "[data-m-c]"].forEach(function (s) { $(s).addEventListener(s === "[data-m-q]" ? "input" : "change", draw); });
     $("[data-export]").addEventListener("click", function () {
+      if (!rows.length) { toast("No hay movimientos para exportar", true); return; }
       const head = ["fecha", "orden", "cliente", "producto", "metodo", "referencia", "moneda", "monto", "comision"];
       const lines = [head.join(";")].concat(rows.map(function (o) {
-        return [o.createdAt, o.id, o.customer, o.product, o.method, o.reference, o.currency, o.amount, D.fees.perVerification[o.currency]].map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(";");
+        return [o.createdAt, o.id, o.customer, o.product, o.method, o.reference, o.currency, o.amount, o.fee == null ? "" : o.fee].map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(";");
       }));
       const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
@@ -819,7 +944,7 @@
           '<td data-m="hide"><div class="cell-2"><span>' + esc(o.customer) + "</span><small>" + esc(o.email) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.product) + (o.qty > 1 ? ' <span class="muted">× ' + o.qty + "</span>" : "") + "</td>" +
           '<td data-m="hide">' + methodTag(o.method) + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
-      }).join("") : '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>';
+      }).join("") : (D.orders.length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p><a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a></div></td></tr>');
       $("[data-o-count]").textContent = list.length ? (orderPage * PER + 1) + "–" + Math.min(list.length, orderPage * PER + PER) + " de " + list.length + " órdenes" : "0 órdenes";
       $("[data-prev]").disabled = orderPage === 0;
       $("[data-next]").disabled = orderPage >= pages - 1;
@@ -837,46 +962,45 @@
     $("[data-next]").addEventListener("click", function () { orderPage++; draw(); });
     draw();
   };
+
   function openOrder(id) {
     const o = D.orders.find(function (x) { return x.id === id; });
     if (!o) return;
     const created = new Date(o.createdAt);
-    const plus = function (s) { return time(new Date(created.getTime() + s * 1000)); };
-    const payAt = 60 * (4 + (parseInt(o.id.slice(-2), 10) % 9));
-    let tl = '<li class="done">Orden creada' + (o.link ? " desde link de pago" : " por API") + "<small>" + whenShort(o.createdAt) + "</small></li>";
-    if (o.status === "pending") tl += "<li>Esperando el pago del cliente<small>Vence a las " + plus(D.settings.orderExpiry * 60) + "</small></li>";
-    if (o.status === "expired") tl += '<li class="fail">Orden vencida sin pago<small>' + plus(D.settings.orderExpiry * 60) + "</small></li>";
-    if (/verified|review|rejected/.test(o.status)) tl += '<li class="done">' + (o.method === "binance" ? "Pago detectado en Binance Pay" : "Aviso de transferencia recibido de " + esc(o.fromBank)) + "<small>" + plus(payAt) + "</small></li>";
-    if (o.status === "verified") tl += '<li class="done">Monto y referencia coinciden · webhook enviado<small>' + plus(payAt + o.verifySeconds) + " · " + secs(o.verifySeconds) + "</small></li>";
-    if (o.status === "review") tl += '<li class="warn">El monto recibido difiere en ' + money(o.currency === "USD" ? 1 : 1000, o.currency) + "<small>Requiere tu aprobación</small></li>";
-    if (o.status === "rejected") tl += '<li class="fail">Comprobante ya usado en otra orden<small>' + plus(payAt + 40) + "</small></li>";
+    let tl = '<li class="done">Orden creada' + (o.link ? " desde un link de pago" : " por API") + "<small>" + whenShort(o.createdAt) + "</small></li>";
+    if (o.status === "pending" && o.expiresAt) tl += "<li>Esperando el pago del cliente<small>Vence a las " + time(o.expiresAt) + "</small></li>";
+    if (o.status === "pending" && !o.expiresAt) tl += "<li>Esperando el pago del cliente</li>";
+    if (o.status === "expired") tl += '<li class="fail">Orden vencida sin pago' + (o.expiresAt ? "<small>" + whenShort(o.expiresAt) + "</small>" : "") + "</li>";
+    if (o.detectedAt) tl += '<li class="done">' + (o.method === "binance" ? "Pago detectado en Binance Pay" : "Aviso de transferencia recibido" + (o.fromBank ? " de " + esc(o.fromBank) : "")) + "<small>" + whenShort(o.detectedAt) + "</small></li>";
+    if (o.status === "verified") tl += '<li class="done">Pago verificado' + (o.verifiedAt ? "<small>" + whenShort(o.verifiedAt) + (o.verifySeconds ? " · " + secs(o.verifySeconds) : "") + "</small>" : "") + "</li>";
+    if (o.status === "review") tl += '<li class="warn">' + esc(o.reviewReason || "El pago no coincide exactamente con la orden") + "<small>Requiere tu aprobación</small></li>";
+    if (o.status === "rejected") tl += '<li class="fail">' + esc(o.rejectReason || "Pago rechazado") + "</li>";
 
     openDrawer(o.id,
       '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="detail-amount">' + moneyHTML(o.amount, o.currency) + "</div>" + statusPill(o.status) + "</div>" +
-      '<p class="muted" style="margin-top:4px">' + esc(o.product) + (o.qty > 1 ? " × " + o.qty : "") + "</p></div>" +
+      (o.product ? '<p class="muted" style="margin-top:4px">' + esc(o.product) + (o.qty > 1 ? " × " + o.qty : "") + "</p>" : "") + "</div>" +
       '<div class="drawer-section"><h3>Detalle</h3><dl class="kv">' +
-      "<dt>Cliente</dt><dd>" + esc(o.customer) + '<br><span class="muted">' + esc(o.email) + "</span></dd>" +
+      "<dt>Cliente</dt><dd>" + esc(o.customer || "—") + (o.email ? '<br><span class="muted">' + esc(o.email) + "</span>" : "") + "</dd>" +
       "<dt>Método</dt><dd>" + methodTag(o.method) + "</dd>" +
-      (o.status !== "pending" && o.status !== "expired" ? "<dt>" + (o.method === "binance" ? "Order ID Binance" : "N.º de operación") + '</dt><dd><span class="code-pill">' + esc(o.reference) + "</span></dd>" : "") +
-      (o.fromBank && o.status !== "pending" && o.status !== "expired" ? "<dt>Banco de origen</dt><dd>" + esc(o.fromBank) + "</dd>" : "") +
+      (o.reference ? "<dt>" + (o.method === "binance" ? "Order ID Binance" : "N.º de operación") + '</dt><dd><span class="code-pill">' + esc(o.reference) + "</span></dd>" : "") +
+      (o.fromBank ? "<dt>Banco de origen</dt><dd>" + esc(o.fromBank) + "</dd>" : "") +
       "<dt>Creada</dt><dd>" + dateLong(created) + ", " + time(created) + "</dd>" +
-      (o.status === "verified" ? "<dt>Comisión</dt><dd>" + money(D.fees.perVerification[o.currency], o.currency) + "</dd>" : "") +
+      (o.status === "verified" && o.fee != null ? "<dt>Comisión</dt><dd>" + money(o.fee, o.currency) + "</dd>" : "") +
       "</dl></div>" +
       '<div class="drawer-section"><h3>Historial</h3><ol class="timeline">' + tl + "</ol></div>" +
-      (o.status === "review" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : "") +
-      (o.status === "pending" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-copy-pay>' + ICON.copy + "Copiar link de la orden</button></div>" : ""),
+      (o.status === "review" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : ""),
       function (body) {
-        const approve = $("[data-approve]", body), reject = $("[data-reject]", body), cp = $("[data-copy-pay]", body);
-        if (approve) approve.addEventListener("click", function () {
-          o.status = "verified"; o.verifySeconds = o.verifySeconds || 64;
-          closeDrawer(); updateBadges(); route(); toast(o.id + " aprobada");
-        });
+        const approve = $("[data-approve]", body), reject = $("[data-reject]", body);
+        const decide = async function (decision, okMsg) {
+          const r = await attempt(function () { return window.PN_API.resolveOrder(o.uuid, decision); }, okMsg);
+          if (!r.ok) return;
+          await refreshOrders(true);
+          closeDrawer(); route();
+        };
+        if (approve) approve.addEventListener("click", function () { approve.disabled = true; decide("approve", o.id + " aprobada"); });
         if (reject) reject.addEventListener("click", function () {
-          confirmAction("Rechazar pago", "La orden " + o.id + " quedará rechazada y se notificará a tu sistema por webhook. Si el cliente ya transfirió, deberás devolverle el dinero desde tu banco.", "Rechazar pago", function () {
-            o.status = "rejected"; closeDrawer(); updateBadges(); route(); toast(o.id + " rechazada");
-          });
+          confirmAction("Rechazar pago", "La orden " + o.id + " quedará rechazada y se notificará a tu sistema por webhook. Si el cliente ya transfirió, deberás devolverle el dinero desde tu banco.", "Rechazar pago", function () { decide("reject", o.id + " rechazada"); });
         });
-        if (cp) cp.addEventListener("click", function () { copy("https://" + D.payBase + "o/" + o.id.toLowerCase(), "Link"); });
       });
   }
   view.addEventListener("click", function (e) {
@@ -894,36 +1018,50 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>API key</h1><p>Usá la clave secreta solo desde tu servidor. Nunca la incluyas en una app o en el navegador.</p></div>' +
       '<div class="page-actions"><a class="btn btn-ghost btn-sm" href="#/documentacion">Ver documentación</a></div></div>' +
-      '<section class="sheet"><dl class="api-meta"><div><dt>Solicitudes en 24 h</dt><dd>' + nf0.format(k.requests24h) + "</dd></div><div><dt>Respuestas con error</dt><dd>" + k.errors24h + ' <span class="muted" style="font-size:14px;font-weight:400">' + nf2.format(k.errors24h / k.requests24h * 100) + " %</span></dd></div><div><dt>Último uso</dt><dd>" + k.lastUsed + "</dd></div></dl></section>" +
-      '<section class="sheet"><div class="sheet-head"><h2>Claves de producción</h2><span class="muted" style="font-size:13px">Creadas el ' + dateLong(k.createdAt) + "</span></div>" +
+      '<section class="sheet"><dl class="api-meta"><div><dt>Clave secreta</dt><dd>' + (k.hint ? "Activa" : "Sin generar") + "</dd></div><div><dt>Creada</dt><dd>" + (k.createdAt ? dateLong(k.createdAt) : "—") + "</dd></div><div><dt>Último uso</dt><dd>" + (k.lastUsed ? whenShort(k.lastUsed) : "Sin uso") + "</dd></div></dl></section>" +
+      '<section class="sheet"><div class="sheet-head"><h2>Claves de producción</h2></div>' +
       '<div class="key-row"><div><h3>Clave pública</h3><p>Identifica tu comercio en el checkout.</p></div><div class="key-box"><code data-pk>' + esc(k.publishable) + '</code><button class="copy-btn" type="button" data-copy-key="pk" aria-label="Copiar clave pública">' + ICON.copy + "</button></div><span></span></div>" +
-      '<div class="key-row"><div><h3>Clave secreta</h3><p>Crea órdenes y consulta pagos.</p></div><div class="key-box"><code data-sk></code><button class="copy-btn" type="button" data-reveal aria-label="Mostrar clave secreta" aria-pressed="false">' + ICON.eye + '</button><button class="copy-btn" type="button" data-copy-key="sk" aria-label="Copiar clave secreta">' + ICON.copy + "</button></div>" +
-      '<button class="btn btn-ghost btn-sm" type="button" data-roll>' + ICON.refresh + "Regenerar</button></div></section>" +
+      '<div class="key-row"><div><h3>Clave secreta</h3><p data-sk-note></p></div><div class="key-box"><code data-sk></code><button class="copy-btn" type="button" data-copy-key="sk" aria-label="Copiar clave secreta" hidden>' + ICON.copy + '</button></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-roll>' + ICON.refresh + '<span data-roll-label></span></button></div></section>' +
       '<section class="sheet"><div class="sheet-head"><h2>IP permitidas</h2><span class="muted" style="font-size:13px">Si la lista está vacía se aceptan solicitudes desde cualquier IP.</span></div><ul class="ip-list" data-ips></ul>' +
       '<form class="ip-add" novalidate data-ip-form>' + field({ name: "ip", label: '<span class="sr-only">Nueva IP</span>', rules: "required ipv4", placeholder: "Ej.: 181.124.32.18" }).replace('<div class="field">', '<div class="field" style="flex:1">') +
       '<button class="btn btn-ghost btn-sm" type="submit" style="height:42px;align-self:flex-end">Agregar</button></form></section>';
-    let shown = false;
-    const mask = function () { $("[data-sk]").textContent = shown ? k.secret : k.secret.slice(0, 8) + "•".repeat(20) + k.secret.slice(-4); };
-    mask();
-    $("[data-reveal]").addEventListener("click", function (e) { shown = !shown; e.currentTarget.setAttribute("aria-pressed", shown); e.currentTarget.setAttribute("aria-label", shown ? "Ocultar clave secreta" : "Mostrar clave secreta"); mask(); });
+    const drawKey = function () {
+      $("[data-sk]").textContent = k.secret || k.hint || "Todavía no generaste una clave";
+      $("[data-sk-note]").textContent = k.secret ? "Copiala ahora: por seguridad no vuelve a mostrarse." : k.hint ? "Crea órdenes y consulta pagos. Solo guardamos su huella." : "Generá una clave para crear órdenes desde tu servidor.";
+      $("[data-copy-key='sk']").hidden = !k.secret;
+      $("[data-roll-label]").textContent = k.hint ? "Regenerar" : "Generar clave";
+    };
+    drawKey();
     $$("[data-copy-key]").forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copyKey === "pk" ? k.publishable : k.secret, b.dataset.copyKey === "pk" ? "Clave pública" : "Clave secreta"); }); });
+    const roll = async function () {
+      const r = await attempt(function () { return window.PN_API.rotateKey(); });
+      if (!r.ok) return;
+      k.secret = r.value; k.hint = r.value.slice(0, 11) + "…" + r.value.slice(-4); k.createdAt = new Date().toISOString(); k.lastUsed = null;
+      views.api(); toast("Clave secreta generada. Copiala ahora.");
+    };
     $("[data-roll]").addEventListener("click", function () {
-      confirmAction("Regenerar clave secreta", "La clave actual dejará de funcionar de inmediato. Actualizá tu servidor con la nueva clave para no interrumpir los cobros.", "Regenerar clave", function () {
-        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-        const bytes = new Uint8Array(32); (window.crypto || window.msCrypto).getRandomValues(bytes);
-        k.secret = "pn_sec_" + Array.prototype.map.call(bytes, function (b) { return chars[b % chars.length]; }).join("");
-        shown = true; mask(); toast("Clave secreta regenerada. Copiala ahora.");
-      });
+      if (!k.hint) { roll(); return; }
+      confirmAction("Regenerar clave secreta", "La clave actual dejará de funcionar de inmediato. Actualizá tu servidor con la nueva clave para no interrumpir los cobros.", "Regenerar clave", roll);
     });
     const drawIps = function () {
       $("[data-ips]").innerHTML = k.allowlist.length ? k.allowlist.map(function (ip) { return "<li><span>" + esc(ip) + '</span><button class="btn-text danger" type="button" data-rm-ip="' + esc(ip) + '">Quitar</button></li>'; }).join("") : '<li class="muted" style="font-family:var(--font)">Sin restricciones de IP</li>';
-      $$("[data-rm-ip]").forEach(function (b) { b.addEventListener("click", function () { k.allowlist = k.allowlist.filter(function (x) { return x !== b.dataset.rmIp; }); drawIps(); toast("IP quitada"); }); });
+      $$("[data-rm-ip]").forEach(function (b) {
+        b.addEventListener("click", async function () {
+          const next = k.allowlist.filter(function (x) { return x !== b.dataset.rmIp; });
+          const r = await attempt(function () { return window.PN_API.allowlist(next); }, "IP quitada");
+          if (r.ok) { k.allowlist = next; drawIps(); }
+        });
+      });
     };
     drawIps();
-    bindForm($("[data-ip-form]"), function (fd, form) {
+    bindForm($("[data-ip-form]"), async function (fd, form) {
       const ip = fd.get("ip").trim();
       if (k.allowlist.indexOf(ip) >= 0) { toast("Esa IP ya está en la lista", true); return; }
-      k.allowlist.push(ip); form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps(); toast("IP agregada");
+      const next = k.allowlist.concat(ip);
+      const r = await submitting(form, function () { return window.PN_API.allowlist(next); }, "IP agregada");
+      if (!r.ok) return;
+      k.allowlist = next; form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps();
     });
   };
 
@@ -1010,49 +1148,36 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>Webhook</h1><p>Recibí en tu servidor cada cambio de estado de tus órdenes.</p></div></div>' +
       '<section class="sheet"><form novalidate data-wh-form data-group="events"><div class="sheet-body"><div class="form-grid">' +
-      field({ name: "url", label: "URL de destino", type: "url", value: w.url, rules: "https", full: true, hint: "Debe responder 2xx en menos de 10 segundos." }) +
+      field({ name: "url", label: "URL de destino", type: "url", value: w.url, rules: "https", full: true, placeholder: "https://", hint: "Debe responder 2xx en menos de 10 segundos." }) +
       '<div class="field full"><label for="f-whsecret">Secreto de firma</label><div class="input-group"><input class="input has-btn mono" id="f-whsecret" readonly value=""><button class="addon-btn" type="button" data-wh-reveal>Mostrar</button><button class="addon-btn" type="button" data-wh-copy>Copiar</button></div><span class="hint">Usalo para validar el encabezado Paynext-Signature.</span></div>' +
       '<div class="field full"><span class="label">Eventos</span><div class="event-grid" style="margin-top:4px">' +
       D.webhookEvents.map(function (e) { return '<label class="check"><input type="checkbox" name="events" value="' + e.id + '"' + (w.events.indexOf(e.id) >= 0 ? " checked" : "") + "><span>" + e.label + "<code>" + e.id + "</code></span></label>"; }).join("") +
       '</div><span class="err" role="alert">Elegí al menos un evento.</span></div>' +
-      '<label class="check full"><input type="checkbox" name="active"' + (w.active ? " checked" : "") + "><span>Envíos activos<small>Si lo desactivás, los eventos se guardan durante 72 horas para reenviarlos.</small></span></label>" +
-      '</div></div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-wh-ping>Enviar evento de verificación</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>' +
+      '<label class="check full"><input type="checkbox" name="active"' + (w.active ? " checked" : "") + "><span>Envíos activos<small>Si lo desactivás, no enviamos eventos a tu servidor.</small></span></label>" +
+      '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>' +
       '<section class="sheet"><div class="sheet-head"><h2>Entregas recientes</h2><span class="muted" style="font-size:13px" data-wh-rate></span></div>' +
-      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Evento</th><th>Orden</th><th>Fecha</th><th>Respuesta</th><th class="r">Duración</th><th class="r">Intentos</th><th></th></tr></thead><tbody data-wh-rows></tbody></table></div></section>';
+      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Evento</th><th>Orden</th><th>Fecha</th><th>Respuesta</th><th class="r">Duración</th><th class="r">Intentos</th></tr></thead><tbody data-wh-rows></tbody></table></div></section>';
     let shown = false;
     const secretInput = $("#f-whsecret");
-    const mask = function () { secretInput.value = shown ? w.secret : w.secret.slice(0, 6) + "•".repeat(18); $("[data-wh-reveal]").textContent = shown ? "Ocultar" : "Mostrar"; };
+    const mask = function () {
+      secretInput.value = !w.secret ? "Se genera al guardar la URL" : shown ? w.secret : w.secret.slice(0, 6) + "•".repeat(18);
+      $("[data-wh-reveal]").textContent = shown ? "Ocultar" : "Mostrar";
+      $("[data-wh-reveal]").disabled = $("[data-wh-copy]").disabled = !w.secret;
+    };
     mask();
     $("[data-wh-reveal]").addEventListener("click", function () { shown = !shown; mask(); });
     $("[data-wh-copy]").addEventListener("click", function () { copy(w.secret, "Secreto"); });
-    const drawDeliveries = function () {
-      const ok = D.deliveries.filter(function (d) { return d.code === 200; }).length;
-      $("[data-wh-rate]").textContent = Math.round(ok / D.deliveries.length * 100) + " % entregados al primer intento";
-      $("[data-wh-rows]").innerHTML = D.deliveries.map(function (d) {
-        const good = d.code >= 200 && d.code < 300;
-        return '<tr><td data-m="full"><span class="mono">' + d.event + '</span></td><td data-m="hide">' + d.order + "</td><td>" + whenShort(d.at) + "</td>" +
-          '<td data-m="end"><span class="code-pill ' + (good ? "ok" : "bad") + '">' + d.code + (d.code === 408 ? " Timeout" : "") + '</span></td><td class="r num" data-m="hide">' + (d.ms >= 10000 ? "10 s" : d.ms + " ms") + '</td><td class="r num" data-m="hide">' + d.attempts + "</td>" +
-          '<td class="r" data-m="end">' + (good ? "" : '<button class="btn-text" type="button" data-resend="' + d.id + '">Reenviar</button>') + "</td></tr>";
-      }).join("");
-      $$("[data-resend]").forEach(function (b) {
-        b.addEventListener("click", function () {
-          const d = D.deliveries.find(function (x) { return x.id === b.dataset.resend; });
-          b.disabled = true; b.textContent = "Enviando…";
-          setTimeout(function () { d.code = 200; d.ms = 212; d.attempts += 1; drawDeliveries(); toast(d.event + " entregado a tu servidor"); }, 900);
-        });
-      });
-    };
-    drawDeliveries();
-    $("[data-wh-ping]").addEventListener("click", function (e) {
-      const b = e.currentTarget; b.disabled = true; b.textContent = "Enviando…";
-      setTimeout(function () {
-        D.deliveries.unshift({ id: "evt_" + (91241 + D.deliveries.length), event: "order.verified", order: D.orders[2].id, at: new Date().toISOString(), code: 200, ms: 187, attempts: 1 });
-        drawDeliveries(); b.disabled = false; b.textContent = "Enviar evento de verificación"; toast("Tu servidor respondió 200 en 187 ms");
-      }, 900);
-    });
-    bindForm($("[data-wh-form]"), function (fd) {
-      w.url = fd.get("url").trim(); w.events = fd.getAll("events"); w.active = !!fd.get("active");
-      toast("Webhook guardado");
+    const ok = D.deliveries.filter(function (d) { return d.code >= 200 && d.code < 300 && d.attempts === 1; }).length;
+    $("[data-wh-rate]").textContent = D.deliveries.length ? Math.round(ok / D.deliveries.length * 100) + " % entregados al primer intento" : "";
+    $("[data-wh-rows]").innerHTML = D.deliveries.length ? D.deliveries.map(function (d) {
+      const good = d.code >= 200 && d.code < 300;
+      return '<tr><td data-m="full"><span class="mono">' + esc(d.event) + '</span></td><td data-m="hide">' + esc(d.order) + "</td><td>" + whenShort(d.at) + "</td>" +
+        '<td data-m="end"><span class="code-pill ' + (good ? "ok" : "bad") + '">' + (d.code || "—") + (d.code === 408 ? " Timeout" : "") + '</span></td><td class="r num" data-m="hide">' + (d.ms >= 10000 ? "10 s" : d.ms + " ms") + '</td><td class="r num" data-m="hide">' + d.attempts + "</td></tr>";
+    }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Sin entregas todavía</strong><p>Cuando una orden cambie de estado y tu webhook esté activo, cada envío queda registrado acá.</p></div></td></tr>';
+    bindForm($("[data-wh-form]"), async function (fd, form) {
+      const next = { url: fd.get("url").trim(), events: fd.getAll("events"), active: !!fd.get("active") };
+      const r = await submitting(form, function () { return window.PN_API.webhook(next); }, "Webhook guardado");
+      if (r.ok) { Object.assign(w, r.value); mask(); }
     });
   };
 
@@ -1071,82 +1196,80 @@
       }).join("") + "</tbody></table></div></section>" +
       '<section class="sheet"><div class="sheet-head"><h2>Destinos</h2></div><div class="sheet-body"><div class="form-grid">' +
       field({ name: "email", label: "Correo", type: "email", value: n.email, rules: "required email" }) +
-      field({ name: "telegram", label: "Usuario de Telegram", value: n.telegram, rules: "telegram", hint: "Escribile /start a @PaynextAvisosBot para vincularlo." }) +
+      field({ name: "telegram", label: "Usuario de Telegram", value: n.telegram, rules: "telegram", hint: "Opcional. Con el formato @usuario." }) +
       '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar preferencias</button></div></section></form>';
-    bindForm($("[data-notif-form]"), function (fd) {
-      n.rows.forEach(function (r) { n.channels.forEach(function (c) { n.prefs[r.id][c] = fd.get(r.id + "." + c) === "on"; }); });
-      n.email = fd.get("email"); n.telegram = fd.get("telegram");
-      toast("Preferencias guardadas");
+    bindForm($("[data-notif-form]"), async function (fd, form) {
+      const prefs = {};
+      n.rows.forEach(function (r) { prefs[r.id] = {}; n.channels.forEach(function (c) { prefs[r.id][c] = fd.get(r.id + "." + c) === "on"; }); });
+      const next = { prefs: prefs, email: fd.get("email").trim(), telegram: fd.get("telegram").trim() };
+      const r = await submitting(form, function () { return window.PN_API.notifications(next); }, "Preferencias guardadas");
+      if (r.ok) Object.assign(n, next);
     });
   };
 
   /* ---------- Mi cuenta ---------- */
   views.cuenta = function () {
     const u = D.user;
+    const viaGoogle = u.provider && u.provider !== "email";
     view.innerHTML =
       '<div class="page-head"><div><h1>Mi cuenta</h1></div></div>' +
       '<section class="sheet"><div class="profile-band"><span class="user-avatar">' + esc(u.initials) + '</span><div><h2 data-user-name>' + esc(u.name) + "</h2><p>" + esc(u.role) + " de " + esc(D.merchant.tradeName) + " · " + esc(u.email) + "</p></div></div></section>" +
       '<div class="split even"><section class="sheet"><div class="sheet-head"><h2>Datos personales</h2></div><form novalidate data-profile-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "name", label: "Nombre y apellido", value: u.name, rules: "required", full: true }) +
-      field({ name: "email", label: "Correo", type: "email", value: u.email, rules: "required email", full: true, hint: "Te enviaremos un enlace para confirmar el cambio." }) +
+      field({ name: "email", label: "Correo", type: "email", value: u.email, rules: "required email", full: true, hint: "Si lo cambiás, te enviamos un enlace para confirmarlo." }) +
       field({ name: "phone", label: "Celular", type: "tel", value: u.phone, rules: "phone", full: true }) +
       '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>' +
-      '<section class="sheet"><div class="sheet-head"><h2>Contraseña</h2><span class="muted" style="font-size:13px">Último cambio: ' + dateLong(u.lastPasswordChange) + "</span></div><form novalidate data-pass-form><div class=\"sheet-body\"><div class=\"form-grid\">" +
-      field({ name: "current", label: "Contraseña actual", type: "password", rules: "required", full: true, attrs: ' autocomplete="current-password"' }) +
-      '<div class="field full"><label for="f-newpass">Nueva contraseña</label><input class="input" id="f-newpass" name="newpass" type="password" data-rules="required password" autocomplete="new-password"><div class="strength" data-strength data-level="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div><span class="hint" data-strength-label>Mínimo 10 caracteres. Combiná letras, números y símbolos.</span><span class="err" role="alert"></span></div>' +
-      field({ name: "confirm", label: "Repetir nueva contraseña", type: "password", rules: "required match:newpass", full: true, attrs: ' autocomplete="new-password"' }) +
-      '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Cambiar contraseña</button></div></form></section></div>' +
-      '<section class="sheet"><div class="setting-rows"><div><div><h3>Verificación en dos pasos</h3><p>Pedimos un código de tu app de autenticación al iniciar sesión y al regenerar claves.</p></div><div class="ctrl"><span class="status ' + (u.twoFactor ? "st-ok" : "st-off") + '" data-2fa-status style="margin-right:14px">' + (u.twoFactor ? "Activada" : "Desactivada") + '</span><label class="switch"><input type="checkbox" data-2fa' + (u.twoFactor ? " checked" : "") + ' aria-label="Verificación en dos pasos"><span></span></label></div></div></div></section>' +
-      '<section class="sheet"><div class="sheet-head"><h2>Sesiones activas</h2><button class="btn-text danger" type="button" data-close-others>Cerrar las demás</button></div><ul class="session-list" data-sessions></ul></section>';
+      (viaGoogle
+        ? '<section class="sheet"><div class="sheet-head"><h2>Contraseña</h2></div><div class="sheet-body"><p class="muted" style="font-size:14px;line-height:1.5">Ingresás con tu cuenta de Google. La contraseña se gestiona desde Google.</p></div></section>'
+        : '<section class="sheet"><div class="sheet-head"><h2>Contraseña</h2></div><form novalidate data-pass-form><div class="sheet-body"><div class="form-grid">' +
+          field({ name: "current", label: "Contraseña actual", type: "password", rules: "required", full: true, attrs: ' autocomplete="current-password"' }) +
+          '<div class="field full"><label for="f-newpass">Nueva contraseña</label><input class="input" id="f-newpass" name="newpass" type="password" data-rules="required password" autocomplete="new-password"><div class="strength" data-strength data-level="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div><span class="hint" data-strength-label>Mínimo 10 caracteres. Combiná letras, números y símbolos.</span><span class="err" role="alert"></span></div>' +
+          field({ name: "confirm", label: "Repetir nueva contraseña", type: "password", rules: "required match:newpass", full: true, attrs: ' autocomplete="new-password"' }) +
+          '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Cambiar contraseña</button></div></form></section>') +
+      "</div>" +
+      '<section class="sheet"><div class="setting-rows"><div><div><h3>Cerrar sesión en todos los equipos</h3><p>Útil si dejaste tu cuenta abierta en un equipo que no es tuyo.</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-signout-all>Cerrar todas las sesiones</button></div></div></div></section>';
 
-    bindForm($("[data-profile-form]"), function (fd) {
-      u.name = fd.get("name").trim(); u.email = fd.get("email"); u.phone = fd.get("phone");
-      u.initials = initials(u.name); $("[data-user-name]").textContent = u.name; bindText(); toast("Datos guardados");
+    bindForm($("[data-profile-form]"), async function (fd, form) {
+      const name = fd.get("name").trim(), email = fd.get("email").trim(), phone = fd.get("phone").trim();
+      const r = await submitting(form, async function () {
+        await window.PN_API.profile({ name: name, phone: phone });
+        if (email.toLowerCase() !== u.email.toLowerCase()) { await window.PN_API.email(email); return "email"; }
+      }, null);
+      if (!r.ok) return;
+      u.name = name; u.phone = phone; u.initials = initials(name); $("[data-user-name]").textContent = name; bindText();
+      toast(r.value === "email" ? "Te enviamos un enlace para confirmar el nuevo correo" : "Datos guardados");
     });
     const np = $("#f-newpass");
-    np.addEventListener("input", function () {
-      const v = np.value;
-      let s = 0;
-      if (v.length >= 10) s++;
-      if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
-      if (/\d/.test(v)) s++;
-      if (/[^A-Za-z0-9]/.test(v) && v.length >= 12) s++;
-      if (!v) s = 0;
-      $("[data-strength]").dataset.level = s;
-      $("[data-strength-label]").textContent = v ? ["Muy débil", "Débil", "Aceptable", "Buena", "Fuerte"][s] : "Mínimo 10 caracteres. Combiná letras, números y símbolos.";
-    });
-    bindForm($("[data-pass-form]"), function (fd, form) {
-      form.reset(); $$(".field", form).forEach(function (f) { f.classList.remove("is-valid"); });
-      $("[data-strength]").dataset.level = 0;
-      u.lastPasswordChange = NOWL.toISOString().slice(0, 10);
-      toast("Contraseña actualizada. Cerramos tus otras sesiones.");
-      u.sessions = u.sessions.filter(function (s) { return s.current; }); drawSessions();
-    });
-    $("[data-2fa]").addEventListener("change", function (e) {
-      const input = e.target;
-      if (!input.checked) {
-        input.checked = true;
-        confirmAction("Desactivar verificación en dos pasos", "Tu cuenta quedará protegida solo por la contraseña. No lo recomendamos para cuentas con claves de API activas.", "Desactivar", function () {
-          u.twoFactor = false; input.checked = false; set2fa(); toast("Verificación en dos pasos desactivada", true);
-        });
-      } else { u.twoFactor = true; set2fa(); toast("Verificación en dos pasos activada"); }
-    });
-    function set2fa() { const s = $("[data-2fa-status]"); s.className = "status " + (u.twoFactor ? "st-ok" : "st-off"); s.textContent = u.twoFactor ? "Activada" : "Desactivada"; }
-    function drawSessions() {
-      $("[data-sessions]").innerHTML = u.sessions.map(function (s) {
-        return '<li><div class="s-main"><strong style="font-weight:500">' + esc(s.device) + "</strong><small>" + esc(s.place) + " · " + esc(s.ip) + " · " + esc(s.last) + "</small></div>" +
-          (s.current ? '<span class="status st-ok">Esta sesión</span>' : '<button class="btn btn-ghost btn-xs" type="button" data-end-session="' + s.id + '">Cerrar</button>') + "</li>";
-      }).join("");
-      $$("[data-end-session]").forEach(function (b) { b.addEventListener("click", function () { u.sessions = u.sessions.filter(function (s) { return s.id !== b.dataset.endSession; }); drawSessions(); toast("Sesión cerrada"); }); });
-      $("[data-close-others]").hidden = u.sessions.length < 2;
+    if (np) {
+      np.addEventListener("input", function () {
+        const v = np.value;
+        let s = 0;
+        if (v.length >= 10) s++;
+        if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
+        if (/\d/.test(v)) s++;
+        if (/[^A-Za-z0-9]/.test(v) && v.length >= 12) s++;
+        if (!v) s = 0;
+        $("[data-strength]").dataset.level = s;
+        $("[data-strength-label]").textContent = v ? ["Muy débil", "Débil", "Aceptable", "Buena", "Fuerte"][s] : "Mínimo 10 caracteres. Combiná letras, números y símbolos.";
+      });
+      bindForm($("[data-pass-form]"), async function (fd, form) {
+        const r = await submitting(form, function () { return window.PN_API.password(fd.get("current"), fd.get("newpass")); }, "Contraseña actualizada", { bad_current: "La contraseña actual no es correcta." });
+        if (!r.ok) return;
+        form.reset(); $$(".field", form).forEach(function (f) { f.classList.remove("is-valid"); });
+        $("[data-strength]").dataset.level = 0;
+      });
     }
-    drawSessions();
-    $("[data-close-others]").addEventListener("click", function () { u.sessions = u.sessions.filter(function (s) { return s.current; }); drawSessions(); toast("Cerraste las demás sesiones"); });
+    $("[data-signout-all]").addEventListener("click", function () {
+      confirmAction("Cerrar todas las sesiones", "Vas a tener que ingresar de nuevo en todos tus equipos, incluido este.", "Cerrar sesiones", async function () {
+        await window.PN_API.signOut("global");
+      });
+    });
   };
 
   /* ---------- Configuración ---------- */
   views.configuracion = function () {
     const s = D.settings;
+    const paused = D.merchant.status === "paused";
     const sw = function (name, on, label) { return '<label class="switch"><input type="checkbox" name="' + name + '"' + (on ? " checked" : "") + ' aria-label="' + label + '"><span></span></label>'; };
     view.innerHTML =
       '<div class="page-head"><div><h1>Configuración</h1><p>Reglas que aplican a todas las órdenes de ' + esc(D.merchant.tradeName) + ".</p></div></div>" +
@@ -1163,19 +1286,26 @@
       '<div><div><h3>Zona horaria</h3></div><div class="ctrl">' + field({ name: "timezone", label: '<span class="sr-only">Zona horaria</span>', type: "select", value: s.timezone, options: [["America/Asuncion", "Asunción (GMT−3)"], ["America/Argentina/Buenos_Aires", "Buenos Aires (GMT−3)"], ["America/Sao_Paulo", "São Paulo (GMT−3)"], ["America/La_Paz", "La Paz (GMT−4)"]] }) + "</div></div>" +
       '<div><div><h3>Idioma</h3></div><div class="ctrl">' + field({ name: "language", label: '<span class="sr-only">Idioma</span>', type: "select", value: s.language, options: [["es-PY", "Español (Paraguay)"], ["pt-BR", "Português (Brasil)"], ["en", "English"]] }) + "</div></div>" +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar configuración</button></div></section></form>' +
-      '<section class="sheet danger-zone"><div class="sheet-head"><h2>Pausar comercio</h2></div><div class="setting-rows"><div><div><h3>Dejar de aceptar órdenes</h3><p>Tus links de pago y la API rechazarán órdenes nuevas. Las abiertas se siguen verificando hasta vencer.</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-pause style="color:var(--bad);border-color:#F0C9C5">Pausar comercio</button></div></div></div></section>';
+      '<section class="sheet danger-zone"><div class="sheet-head"><h2>' + (paused ? "Comercio pausado" : "Pausar comercio") + '</h2></div><div class="setting-rows"><div><div><h3>' + (paused ? "Volver a aceptar órdenes" : "Dejar de aceptar órdenes") + "</h3><p>" + (paused ? "Tus links de pago están como no disponibles." : "Tus links de pago y la API rechazarán órdenes nuevas. Las abiertas se siguen verificando hasta vencer.") + '</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-pause' + (paused ? "" : ' style="color:var(--bad);border-color:#F0C9C5"') + ">" + (paused ? "Reactivar comercio" : "Pausar comercio") + "</button></div></div></div></section>";
 
     const tol = $('[name="toleranceUSD"]');
     tol.dataset.rules = "usdtol";
-    RULES.usdtol = function (v) { return /^\d+([.,]\d{1,2})?$/.test(v) || "Usá hasta dos decimales, por ejemplo 0,01."; };
-    bindForm($("[data-settings-form]"), function (fd) {
-      s.orderExpiry = Number(fd.get("orderExpiry")); s.tolerancePYG = Number(fd.get("tolerancePYG") || 0); s.toleranceUSD = Number(String(fd.get("toleranceUSD")).replace(",", "."));
-      s.requireName = !!fd.get("requireName"); s.autoReview = !!fd.get("autoReview"); s.receiptEmail = !!fd.get("receiptEmail");
-      D.merchant.defaultCurrency = fd.get("currency"); s.timezone = fd.get("timezone"); s.language = fd.get("language");
-      toast("Configuración guardada");
+    bindForm($("[data-settings-form]"), async function (fd, form) {
+      const next = {
+        orderExpiry: Number(fd.get("orderExpiry")), tolerancePYG: Number(fd.get("tolerancePYG") || 0), toleranceUSD: Number(String(fd.get("toleranceUSD")).replace(",", ".")),
+        requireName: !!fd.get("requireName"), autoReview: !!fd.get("autoReview"), receiptEmail: !!fd.get("receiptEmail"), timezone: fd.get("timezone"), language: fd.get("language")
+      };
+      const cur = fd.get("currency");
+      const r = await submitting(form, function () { return window.PN_API.settings(next, cur); }, "Configuración guardada");
+      if (r.ok) { Object.assign(s, next); D.merchant.defaultCurrency = cur; }
     });
     $("[data-pause]").addEventListener("click", function () {
-      confirmAction("Pausar " + D.merchant.tradeName, "Tus clientes verán el link como no disponible hasta que lo reactives.", "Pausar comercio", function () { toast("Comercio pausado. Podés reactivarlo desde aquí.", true); });
+      const target = paused ? "active" : "paused";
+      const go = async function () {
+        const r = await attempt(function () { return window.PN_API.merchant({ status: target }); }, paused ? "Comercio reactivado" : "Comercio pausado. Podés reactivarlo desde aquí.");
+        if (r.ok) { D.merchant.status = target; views.configuracion(); }
+      };
+      if (paused) go(); else confirmAction("Pausar " + D.merchant.tradeName, "Tus clientes verán el link como no disponible hasta que lo reactives.", "Pausar comercio", go);
     });
   };
 
@@ -1195,6 +1325,11 @@
     if (name !== currentName) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
     currentName = name;
     closeSide();
+    if (/^(dashboard|estadisticas|ordenes|movimientos)$/.test(name)) {
+      refreshOrders().then(function (changed) {
+        if (changed && currentName === name && drawer.hidden && modal.hidden) views[name](params);
+      });
+    }
   }
   window.addEventListener("hashchange", route);
 
@@ -1222,6 +1357,7 @@
     });
   }
 
+  $("[data-logout]").addEventListener("click", function () { window.PN_API.signOut("local"); });
   bindText();
   updateBadges();
   route();

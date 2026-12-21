@@ -14,7 +14,8 @@
 <body>
 <a class="skip" href="#main">Ir al contenido</a>
 
-<div class="app" data-app>
+<div class="boot" data-boot role="status" aria-label="Cargando tu cuenta"><img src="../assets/img/logo-mark.svg" alt="" width="26" height="32"></div>
+<div class="app" data-app hidden>
   <aside class="side" id="side" aria-label="Navegación del panel">
     <div class="side-top">
       <a class="brand" href="#/dashboard" aria-label="Paynext, dashboard">
@@ -27,7 +28,7 @@
     </div>
 
     <div class="merchant-chip">
-      <span class="merchant-avatar" aria-hidden="true">K</span>
+      <span class="merchant-avatar" aria-hidden="true" data-bind="merchant.initial"></span>
       <span class="merchant-text">
         <strong data-bind="merchant.tradeName"></strong>
         <small class="mono" data-bind="merchant.merchantId"></small>
@@ -62,8 +63,10 @@
     </nav>
 
     <div class="side-foot">
-      <span class="live-dot" aria-hidden="true"></span>
-      <span>Lectura activa: correo y Binance Pay</span>
+      <button class="side-logout" type="button" data-logout>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3H4.5A1.5 1.5 0 003 4.5v11A1.5 1.5 0 004.5 17H8M12 6l4 4-4 4M16 10H7"/></svg>
+        Cerrar sesión
+      </button>
     </div>
   </aside>
   <div class="side-scrim" data-side-close hidden></div>
@@ -118,7 +121,10 @@
 
 <div class="toast-region" aria-live="polite" data-toasts></div>
 
-<script src="../assets/js/data.js"></script>
-<script src="../assets/js/panel.js"></script>
+<script src="../assets/js/vendor/supabase.js"></script>
+<script src="../assets/js/config.js"></script>
+<script src="../assets/js/client.js"></script>
+<script src="../assets/js/store.js"></script>
+<script src="../assets/js/boot.js"></script>
 </body>
 </html>
