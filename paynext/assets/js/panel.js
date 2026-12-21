@@ -662,16 +662,15 @@
   function openAccountForm() {
     openDrawer("Agregar cuenta bancaria",
       '<form novalidate data-acct-form><div class="form-grid">' +
-      field({ name: "bank", label: "Banco", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un banco"], "ueno bank", "Banco Itaú Paraguay", "Banco Continental", "Visión Banco", "Banco Basa", "Banco GNB", "Banco Atlas", "Banco Familiar", "Sudameris Bank"] }) +
+      '<div class="field full"><span class="label">Banco</span><p style="margin:2px 0 0;font-size:14.5px"><strong style="font-weight:500">Solar Banco</strong> · solo guaraníes</p><span class="hint">Es el banco donde Paynext lee los avisos de transferencia recibida.</span></div>' +
       field({ name: "holder", label: "Titular", value: D.merchant.legalName || D.merchant.tradeName, rules: "required", full: true, hint: "Debe coincidir con la razón social o el RUC del comercio." }) +
       field({ name: "type", label: "Tipo de cuenta", type: "select", options: ["Cuenta corriente", "Caja de ahorro"] }) +
-      field({ name: "currency", label: "Moneda", type: "select", options: [["PYG", "Guaraníes"], ["USD", "Dólares"]] }) +
       field({ name: "number", label: "Número de cuenta", rules: "required account", full: true, attrs: ' inputmode="numeric" autocomplete="off"' }) +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Agregar cuenta</button></div></form>',
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         bindForm($("[data-acct-form]", body), async function (fd, form) {
-          const acc = { bank: fd.get("bank"), holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), currency: fd.get("currency"), type: fd.get("type") };
+          const acc = { bank: "Solar Banco", holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), currency: "PYG", type: fd.get("type") };
           const r = await submitting(form, function () { return window.PN_API.addBank(acc); }, "Cuenta agregada");
           if (r.ok) { D.channels.bank.push(r.value); closeDrawer(); renderAccounts(); }
         });
@@ -1309,13 +1308,143 @@
     });
   };
 
+  /* ---------- Administración (solo administradores) ---------- */
+  const ACCT = { onboarding: ["En alta", "st-wait"], pending_review: ["Por revisar", "st-review"], active: ["Activo", "st-ok"], suspended: ["Suspendido", "st-off"] };
+  function acctPill(s) { return '<span class="status ' + ACCT[s][1] + '">' + ACCT[s][0] + "</span>"; }
+  const ID_KINDS = [["account_last4", "Últimos 4 dígitos de la cuenta"], ["account_full", "Cuenta completa"], ["phone_last4", "Últimos 4 dígitos del teléfono"]];
+
+  views.admComercios = function () {
+    view.innerHTML = '<div class="page-head"><div><h1>Comercios</h1><p>Validá las conexiones con cada comercio antes de activar sus cobros.</p></div></div>' +
+      '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Por revisar</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="suspended">Suspendidos</option></select></div></div>' +
+      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Comercio</th><th>Contacto</th><th>Cobros</th><th>Plan</th><th>Estado</th><th></th></tr></thead><tbody data-a-rows><tr><td colspan="6"><div class="empty-block"><strong>Cargando</strong></div></td></tr></tbody></table></div></section>';
+    let list = [];
+    const plan = function (id) { const p = D.plans.find(function (x) { return x.id === id; }); return p ? p.name : "—"; };
+    const draw = function () {
+      const f = $("[data-a-f]").value;
+      const rows = list.filter(function (m) { return !f || m.accountStatus === f; });
+      $("[data-a-rows]").innerHTML = rows.length ? rows.map(function (m) {
+        const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
+          m.accountStatus === "active" ? '<button class="btn-text danger" type="button" data-set="' + m.id + ':suspended">Suspender</button>' :
+          m.accountStatus === "suspended" ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">Reactivar</button>' : "";
+        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
+          '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
+          '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "</div></td>" +
+          '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctPill(m.accountStatus) + '</td><td class="r" data-m="end">' + act + "</td></tr>";
+      }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Sin comercios</strong><p>No hay comercios con ese estado.</p></div></td></tr>';
+      $$("[data-set]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          const parts = b.dataset.set.split(":"), m = list.find(function (x) { return x.id === parts[0]; }), to = parts[1];
+          const go = async function () {
+            const r = await attempt(function () { return window.PN_API.adminSetStatus(m.id, to); }, to === "suspended" ? m.tradeName + " suspendido" : m.tradeName + " activo");
+            if (r.ok) { m.accountStatus = to; draw(); }
+          };
+          if (to === "suspended") confirmAction("Suspender comercio", m.tradeName + " no podrá ingresar al panel ni recibir cobros hasta que lo reactives.", "Suspender", go); else go();
+        });
+      });
+    };
+    $("[data-a-f]").addEventListener("change", draw);
+    window.PN_API.adminMerchants().then(function (rows) { list = rows; draw(); }, function () { $("[data-a-rows]").innerHTML = '<tr><td colspan="6"><div class="empty-block"><strong>No pudimos cargar los comercios</strong><p>Intentá de nuevo en unos segundos.</p></div></td></tr>'; });
+  };
+
+  views.admEntidades = function () {
+    view.innerHTML = '<div class="page-head"><div><h1>Entidades de origen</h1><p>Bancos y billeteras que ve el comprador. Se aprueba solo si la entidad elegida coincide con la del aviso de Solar Banco.</p></div>' +
+      '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new>' + ICON.plus + "Nueva entidad</button></div></div>" +
+      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>En el checkout</th><th>Como figura en el correo</th><th>Identificador del pagador</th><th>Visible</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section>';
+    const kind = function (k) { return (ID_KINDS.find(function (x) { return x[0] === k; }) || [0, k])[1]; };
+    const draw = function () {
+      $("[data-rows]").innerHTML = D.entities.length ? D.entities.map(function (e) {
+        return '<tr><td data-m="full"><strong>' + esc(e.name) + '</strong></td><td data-m="hide"><span class="mono">' + esc(e.emailName) + '</span></td><td data-m="hide">' + kind(e.idKind) + '</td><td data-m="end">' + (e.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + e.id + '">Editar</button></td></tr>';
+      }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no cargaste entidades</strong><p>Sin entidades, tus comercios no pueden recibir pagos por transferencia. Cargá cada banco con su nombre en el checkout y el nombre exacto que Solar escribe en el aviso.</p></div></td></tr>';
+      $$("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { form(D.entities.find(function (x) { return x.id === b.dataset.edit; })); }); });
+    };
+    const form = function (e) {
+      const isNew = !e;
+      const v = e || { name: "", emailName: "", idKind: "account_last4", active: true, sort: D.entities.length + 1 };
+      openDrawer(isNew ? "Nueva entidad" : "Editar entidad",
+        '<form novalidate data-ent-form><div class="form-grid">' +
+        field({ name: "name", label: "Nombre en el checkout", value: v.name, rules: "required", full: true, hint: "Ej.: Banco GNB" }) +
+        field({ name: "emailName", label: "Nombre en el correo de Solar", value: v.emailName, rules: "required", full: true, hint: "Tal como aparece en la línea Entidad del aviso." }) +
+        field({ name: "idKind", label: "Identificador del pagador", type: "select", value: v.idKind, options: ID_KINDS, full: true }) +
+        field({ name: "sort", label: "Orden", value: v.sort, rules: "integer", attrs: ' inputmode="numeric"' }) +
+        '<label class="check full"><input type="checkbox" name="active"' + (v.active ? " checked" : "") + "><span>Visible en el checkout</span></label></div>" +
+        '<div class="form-actions">' + (isNew ? "" : '<button class="btn-text danger" type="button" data-del style="margin-right:auto">Eliminar</button>') + '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
+        function (body) {
+          $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+          const del = $("[data-del]", body);
+          if (del) del.addEventListener("click", function () {
+            confirmAction("Eliminar entidad", "Los compradores dejarán de ver " + e.name + ". Si solo querés ocultarla, desactivá «Visible en el checkout».", "Eliminar", async function () {
+              const r = await attempt(function () { return window.PN_API.deleteEntity(e.id); }, "Entidad eliminada");
+              if (r.ok) { D.entities = D.entities.filter(function (x) { return x !== e; }); closeDrawer(); draw(); }
+            });
+          });
+          bindForm($("[data-ent-form]", body), async function (fd, f) {
+            const draft = { id: isNew ? null : e.id, name: fd.get("name").trim(), emailName: fd.get("emailName").trim(), idKind: fd.get("idKind"), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const r = await submitting(f, function () { return window.PN_API.saveEntity(draft); }, isNew ? "Entidad creada" : "Entidad actualizada", { "23505": "Ya existe una entidad con ese nombre." });
+            if (!r.ok) return;
+            if (isNew) D.entities.push(r.value); else Object.assign(e, r.value);
+            D.entities.sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); });
+            closeDrawer(); draw();
+          });
+        });
+    };
+    $("[data-new]").addEventListener("click", function () { form(null); });
+    draw();
+  };
+
+  views.admPlanes = function () {
+    view.innerHTML = '<div class="page-head"><div><h1>Planes</h1><p>Planes mensuales que ven los comercios al darse de alta.</p></div>' +
+      '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new>' + ICON.plus + "Nuevo plan</button></div></div>" +
+      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Plan</th><th class="r">Precio mensual</th><th class="r">Verificaciones</th><th>Visible</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section>';
+    const draw = function () {
+      $("[data-rows]").innerHTML = D.plans.length ? D.plans.map(function (p) {
+        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.description ? "<small>" + esc(p.description) + "</small>" : "") + '</div></td><td class="amount">' + moneyHTML(p.price, "PYG") + '</td><td class="r num" data-m="hide">' + (p.included ? nf0.format(p.included) : "A convenir") + '</td><td data-m="end">' + (p.active ? '<span class="status st-ok">Sí</span>' : '<span class="status st-off">No</span>') + '</td><td class="r" data-m="end"><button class="btn-text" type="button" data-edit="' + p.id + '">Editar</button></td></tr>';
+      }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no hay planes</strong><p>Mientras no cargues planes, los comercios solicitan la activación y se les propone un plan al contactarlos.</p></div></td></tr>';
+      $$("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { form(D.plans.find(function (x) { return x.id === b.dataset.edit; })); }); });
+    };
+    const form = function (p) {
+      const isNew = !p;
+      const v = p || { name: "", price: "", included: "", description: "", active: true, sort: D.plans.length + 1 };
+      openDrawer(isNew ? "Nuevo plan" : "Editar plan",
+        '<form novalidate data-plan-form><div class="form-grid">' +
+        field({ name: "name", label: "Nombre", value: v.name, rules: "required", full: true }) +
+        field({ name: "price", label: "Precio mensual", value: v.price, rules: "required integer", addon: "Gs.", attrs: ' inputmode="numeric"' }) +
+        field({ name: "included", label: "Verificaciones por mes", value: v.included || "", rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si es a convenir." }) +
+        field({ name: "description", label: "Descripción corta", value: v.description, full: true, hint: "Opcional" }) +
+        field({ name: "sort", label: "Orden", value: v.sort, rules: "integer", attrs: ' inputmode="numeric"' }) +
+        '<label class="check full"><input type="checkbox" name="active"' + (v.active ? " checked" : "") + "><span>Visible para los comercios</span></label></div>" +
+        '<div class="form-actions">' + (isNew ? "" : '<button class="btn-text danger" type="button" data-del style="margin-right:auto">Eliminar</button>') + '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
+        function (body) {
+          $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+          const del = $("[data-del]", body);
+          if (del) del.addEventListener("click", function () {
+            confirmAction("Eliminar plan", "Los comercios que lo eligieron quedan sin plan asignado. Si solo querés ocultarlo, desactivá «Visible para los comercios».", "Eliminar", async function () {
+              const r = await attempt(function () { return window.PN_API.deletePlan(p.id); }, "Plan eliminado");
+              if (r.ok) { D.plans = D.plans.filter(function (x) { return x !== p; }); closeDrawer(); draw(); }
+            });
+          });
+          bindForm($("[data-plan-form]", body), async function (fd, f) {
+            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), included: fd.get("included") ? Number(fd.get("included")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const r = await submitting(f, function () { return window.PN_API.savePlan(draft); }, isNew ? "Plan creado" : "Plan actualizado");
+            if (!r.ok) return;
+            if (isNew) D.plans.push(r.value); else Object.assign(p, r.value);
+            D.plans.sort(function (a, b) { return a.sort - b.sort || a.price - b.price; });
+            closeDrawer(); draw();
+          });
+        });
+    };
+    $("[data-new]").addEventListener("click", function () { form(null); });
+    draw();
+  };
+
   /* ================= Enrutado ================= */
-  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", documentacion: "Documentación", webhook: "Webhook", notificaciones: "Notificaciones", cuenta: "Mi cuenta", configuracion: "Configuración" };
+  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", documentacion: "Documentación", webhook: "Webhook", notificaciones: "Notificaciones", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
   let currentName = null;
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");
     const parts = hash.split("?");
-    const name = views[parts[0]] ? parts[0] : "dashboard";
+    const ADMIN_ROUTES = { "admin-comercios": "admComercios", "admin-entidades": "admEntidades", "admin-planes": "admPlanes" };
+    const asked = ADMIN_ROUTES[parts[0]] || parts[0];
+    const name = views[asked] && (!/^adm/.test(asked) || D.user.isAdmin) ? asked : "dashboard";
     const params = new URLSearchParams(parts[1] || "");
     chartHosts.length = 0;
     view.classList.remove("view-enter"); void view.offsetWidth; view.classList.add("view-enter");
@@ -1353,10 +1482,20 @@
   function bindText() {
     $$("[data-bind]").forEach(function (el) {
       const path = el.dataset.bind.split(".");
-      el.textContent = D[path[0]][path[1]];
+      if (el.dataset.bind === "merchant.initial" && D.merchant.logoUrl) { el.innerHTML = '<img src="' + esc(D.merchant.logoUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">'; el.style.overflow = "hidden"; }
+      else el.textContent = D[path[0]][path[1]];
     });
   }
 
+  if (D.user.isAdmin) {
+    const ico = function (d) { return '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+    const nav = $(".side-nav");
+    nav.insertAdjacentHTML("beforeend", '<p class="side-group" id="g-adm">Administración</p><ul aria-labelledby="g-adm">' +
+      '<li><a href="#/admin-comercios" data-route="admComercios">' + ico("M3 8l1.5-4h11L17 8M3 8v9h14V8M3 8h14M8 17v-5h4v5") + 'Comercios<span class="nav-count" data-review-count></span></a></li>' +
+      '<li><a href="#/admin-entidades" data-route="admEntidades">' + ico("M2.5 8L10 3.5 17.5 8M4 8v7M8 8v7M12 8v7M16 8v7M2.5 17h15") + 'Entidades</a></li>' +
+      '<li><a href="#/admin-planes" data-route="admPlanes">' + ico("M4 4h12v12H4zM4 8h12M8 8v8") + "Planes</a></li></ul>");
+    window.PN_API.adminMerchants().then(function (rows) { const n = rows.filter(function (m) { return m.accountStatus === "pending_review"; }).length; $("[data-review-count]").textContent = n || ""; }, function () {});
+  }
   $("[data-logout]").addEventListener("click", function () { window.PN_API.signOut("local"); });
   bindText();
   updateBadges();

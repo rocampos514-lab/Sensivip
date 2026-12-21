@@ -19,6 +19,7 @@
     try { data = await window.PN_LOAD(); }
     catch (e) { showError("Revisá tu conexión e intentá de nuevo."); return; }
     if (!data) { location.replace(LOGIN); return; }
+    if (data.merchant.accountStatus !== "active" && !data.user.isAdmin) { location.replace("alta/"); return; }
     data.merchant.initial = (data.merchant.tradeName.trim().charAt(0) || "P").toUpperCase();
     window.PN_DATA = data;
 

@@ -60,7 +60,11 @@
       id: m.id, slug: m.slug, publicKey: m.public_key, merchantId: "mch_" + m.id.replace(/-/g, "").slice(0, 10),
       tradeName: m.trade_name, legalName: m.legal_name, ruc: m.ruc, category: m.category, city: m.city, address: m.address,
       email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
-      createdAt: m.created_at
+      createdAt: m.created_at,
+      accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id,
+      acceptsTransfer: m.accepts_transfer, acceptsBinance: m.accepts_binance, mailbox: m.mailbox_address || "",
+      logoPath: m.logo_path, logoUrl: m.logo_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + m.logo_path : null,
+      activationRequestedAt: m.activation_requested_at
     };
   }
   function mapOrder(o) {
@@ -80,6 +84,8 @@
   function mapLink(l, uses) {
     return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
   }
+  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, included: p.included_verifications, description: p.description, active: p.active, sort: p.sort }; }
+  function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, active: e.active, sort: e.sort }; }
   function buildDaily(orders, today) {
     const map = {};
     for (let d = HISTORY_DAYS - 1; d >= 0; d--) {
@@ -117,12 +123,15 @@
       db.from("orders").select("*").eq("merchant_id", mid).gte("created_at", since).order("created_at", { ascending: false }).limit(2000),
       db.from("api_keys").select("id, hint, created_at, last_used_at").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(1),
       db.from("webhook_endpoints").select("*").eq("merchant_id", mid).maybeSingle(),
-      db.from("webhook_deliveries").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25)
+      db.from("webhook_deliveries").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25),
+      db.from("plans").select("*").order("sort").order("price_pyg"),
+      db.from("bank_entities").select("*").order("sort").order("name")
     ]);
     res.forEach(function (r) { fail(r.error); });
     const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
     const orders = res[4].data.map(mapOrder);
     const key = res[5].data[0] || null, hook = res[6].data, deliveries = res[7].data;
+    const plans = res[8].data.map(mapPlan), entities = res[9].data.map(mapEntity);
 
     const soldBy = {}, usesBy = {};
     orders.forEach(function (o) {
@@ -140,12 +149,14 @@
       today: today.toISOString(),
       payBase: window.PN_CONFIG.payDomain + "/" + merchantRow.slug + "/",
       merchant: mapMerchant(merchantRow),
-      user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone, role: "Titular", provider: (user.app_metadata && user.app_metadata.provider) || "email" },
+      user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone, role: "Titular", isAdmin: !!profile.is_admin, provider: (user.app_metadata && user.app_metadata.provider) || "email" },
       channels: {
         bank: bank.map(function (a) { return { id: a.id, bank: a.bank, holder: a.holder, number: a.number, currency: a.currency, type: a.account_type, status: a.active ? "active" : "off" }; }),
         mailbox: { address: merchantRow.mailbox_address || "" },
         binance: binance ? { id: binance.id, payId: binance.pay_id, nickname: binance.nickname } : null
       },
+      plans: plans,
+      entities: entities,
       products: products.map(function (p) { return mapProduct(p, soldBy[p.id]); }),
       orders: orders,
       daily: buildDaily(orders, today),
@@ -245,7 +256,43 @@
       const rows = await ok(db.from("orders").select("*").eq("merchant_id", mid()).gte("created_at", since).order("created_at", { ascending: false }).limit(2000));
       return rows.map(mapOrder);
     },
-    buildDaily: buildDaily
+    buildDaily: buildDaily,
+
+    /* Alta y estado de cuenta */
+    async onboarding(patch) {
+      const map = { onboardingStep: "onboarding_step", planId: "plan_id", acceptsTransfer: "accepts_transfer", acceptsBinance: "accepts_binance", tradeName: "trade_name", legalName: "legal_name", ruc: "ruc", category: "category", city: "city", phone: "phone", website: "website", mailbox: "mailbox_address", logoPath: "logo_path" };
+      const row = {};
+      Object.keys(patch).forEach(function (k) { row[map[k]] = patch[k]; });
+      await ok(db.from("merchants").update(row).eq("id", mid()));
+    },
+    async uploadLogo(file) {
+      const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      const path = mid() + "/logo-" + Date.now() + "." + ext;
+      await ok(db.storage.from("logos").upload(path, file, { contentType: file.type, upsert: false }));
+      return path;
+    },
+    async submitActivation() { await ok(db.rpc("submit_for_activation")); },
+
+    /* Administración */
+    async adminMerchants() {
+      const rows = await ok(db.from("merchants").select("*, profiles:owner_id(full_name, notif_email, phone), bank_accounts(holder, number), binance_accounts(pay_id)").order("created_at", { ascending: false }));
+      return rows.map(function (m) {
+        return Object.assign(mapMerchant(m), { ownerName: m.profiles ? m.profiles.full_name : "", ownerEmail: m.profiles ? m.profiles.notif_email : "", ownerPhone: m.profiles ? m.profiles.phone : "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null });
+      });
+    },
+    async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
+    async savePlan(p) {
+      const row = { name: p.name, price_pyg: p.price, included_verifications: p.included, description: p.description || "", active: p.active, sort: p.sort || 0 };
+      const q = p.id ? db.from("plans").update(row).eq("id", p.id) : db.from("plans").insert(row);
+      return mapPlan(await ok(q.select().single()));
+    },
+    async deletePlan(id) { await ok(db.from("plans").delete().eq("id", id)); },
+    async saveEntity(e) {
+      const row = { name: e.name, email_name: e.emailName, payer_id_kind: e.idKind, active: e.active, sort: e.sort || 0 };
+      const q = e.id ? db.from("bank_entities").update(row).eq("id", e.id) : db.from("bank_entities").insert(row);
+      return mapEntity(await ok(q.select().single()));
+    },
+    async deleteEntity(id) { await ok(db.from("bank_entities").delete().eq("id", id)); }
   };
 
   window.PN_API = api;
