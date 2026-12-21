@@ -80,15 +80,21 @@ export function namesCompatible(receiptName: string | null, holder: string): boo
   return common >= Math.min(2, hw.length) && common >= Math.min(2, rw.length);
 }
 
-/** Cada tramo de dígitos visibles (separados por asteriscos u otros) debe aparecer, en orden, en la cuenta del comercio. */
+/**
+ * Cada tramo de dígitos visibles (separados por asteriscos u otros) debe aparecer, en orden, en la cuenta del comercio.
+ * Los comprobantes suelen mostrar la cuenta con ceros a la izquierda (0000000301067542), por eso se ignoran.
+ */
 export function accountCompatible(visible: string | null, merchantNumber: string): "match" | "mismatch" | "unknown" {
   if (!visible) return "unknown";
   const runs = visible.split(/\D+/).filter(Boolean);
   const total = runs.reduce((a, r) => a + r.length, 0);
   if (total < 3) return "unknown";
-  const target = digits(merchantNumber);
+  const target = digits(merchantNumber).replace(/^0+/, "");
+  runs[0] = runs[0].replace(/^0+/, "");
+  const parts = runs.filter(Boolean);
+  if (!parts.length) return "unknown";
   let from = 0;
-  for (const r of runs) {
+  for (const r of parts) {
     const i = target.indexOf(r, from);
     if (i < 0) return "mismatch";
     from = i + r.length;

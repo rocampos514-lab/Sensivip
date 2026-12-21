@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="../../assets/css/checkout.css">
 </head>
 <body class="co-body">
-<div class="co">
+<div class="co is-loading">
   <aside class="co-summary" aria-label="Resumen de la orden">
     <div class="co-merchant">
       <span class="co-merchant-mark" data-merchant-initial aria-hidden="true"></span>
@@ -46,7 +46,13 @@
       <li data-p="verify">Verificación</li>
     </ol>
 
-    <div class="co-stage" data-stage aria-live="polite"></div>
+    <div class="co-stage" data-stage aria-live="polite">
+      <div class="co-loading" role="status">
+        <span class="co-loading-mark" aria-hidden="true"><img src="../../assets/img/logo-mark.svg" alt="" width="22" height="26"></span>
+        <p>Preparando tu pago</p>
+        <small>Un momento, estamos conectando con el comercio.</small>
+      </div>
+    </div>
 
     <footer class="co-foot">
       <button class="co-leave" type="button" data-leave>Volver al comercio</button>

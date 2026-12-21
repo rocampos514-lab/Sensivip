@@ -27,7 +27,7 @@
   };
 
   let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null;
-  const state = { email: "", entity: null };
+  const state = { email: "", entity: null, picked: null, thumb: null, error: "" };
   const MSG = {
     link_not_found: "Este link de pago no existe o ya no está disponible.",
     link_full: "Este link alcanzó su límite de pagos.",
@@ -90,6 +90,7 @@
     });
   }
   function render(step, html, mount) {
+    $(".co").classList.remove("is-loading");
     progress(step);
     $(".co").classList.toggle("is-final", step === "done" || step === "cancelled");
     $("[data-leave]").hidden = step === "verify";
@@ -159,12 +160,12 @@
           if (am) { amt.focus(); return; }
           state.email = input.value.trim();
           if (amt) state.amount = amt.value;
-          const btn = $("button[type=submit]", form); btn.disabled = true; fail(root, "");
+          const btn = $("button[type=submit]", form); btn.disabled = true; btn.textContent = "Preparando tu pago…"; fail(root, "");
           const body = { action: "open", merchant: MSLUG, link: LSLUG, method: "transfer", email: state.email };
           if (amt) body.amount = Number(amt.value.replace(/\./g, ""));
           (orderToken ? Promise.resolve({ token: orderToken, order: O }) : api(body)).then(function (r) {
             orderToken = r.token; setOrder(r.order); steps.bank();
-          }, function (er) { btn.disabled = false; fail(root, errText(er)); });
+          }, function (er) { btn.disabled = false; btn.textContent = "Continuar"; fail(root, errText(er)); });
         });
         if (!state.email) setTimeout(function () { input.focus(); }, 50);
       });
@@ -244,8 +245,10 @@
       back("bank") + "<h1>Transferí a esta cuenta</h1><p class=\"lede\">Enviá el monto exacto desde " + esc(ent.name) + " y subí la captura del comprobante.</p>" +
       '<div class="co-block"><dl class="co-pay-data"><div class="co-pd-head"><span class="co-bank-mono">' + esc(initials(a.bank)) + "</span><div><strong>" + esc(a.bank) + "</strong><small>" + esc(a.type || "Cuenta") + " en guaraníes</small></div></div>" +
       '<div class="co-pd-row amount"><dt>Monto exacto</dt><dd>' + money(total, "PYG") + "</dd>" + copyBtn(String(total), "Monto") + "</div>" +
+      '<div class="co-pd-row"><dt>Entidad</dt><dd>' + esc(a.bank) + "</dd>" + copyBtn(a.bank, "Entidad") + "</div>" +
       '<div class="co-pd-row"><dt>N.º de cuenta</dt><dd class="mono">' + esc(a.number) + "</dd>" + copyBtn(a.number, "Cuenta") + "</div>" +
       '<div class="co-pd-row"><dt>Titular</dt><dd>' + esc(a.holder) + "</dd>" + copyBtn(a.holder, "Titular") + "</div>" +
+      (a.document ? '<div class="co-pd-row"><dt>Cédula</dt><dd class="mono">' + esc(a.document) + "</dd>" + copyBtn(a.document, "Cédula") + "</div>" : "") +
       "</dl></div>" +
       '<form novalidate data-form><p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
       '<p class="co-err" data-err role="alert"></p>' +
@@ -254,7 +257,7 @@
       function (root) {
         bindCopy(root);
         const slot = $("[data-file-slot]", root), form = $("[data-form]", root), btn = $("button[type=submit]", form);
-        let picked = null, thumb = null;
+        let picked = state.picked || null, thumb = state.thumb || null;
         const showErr = function (m) { fail(root, m); const d = $(".co-drop", slot); if (d) d.classList.toggle("is-invalid", !!m); };
         const draw = function () {
           if (!picked) {
@@ -267,7 +270,7 @@
             drop.addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); });
           } else {
             slot.innerHTML = '<div class="co-file"><span class="co-file-thumb" style="background-image:url(' + thumb + ')"></span><div><strong>' + esc(picked.name) + "</strong><small>" + (picked.blob.size / 1024).toFixed(0) + ' KB</small></div><button class="btn-text" type="button" data-remove>Quitar</button></div>';
-            $("[data-remove]", slot).addEventListener("click", function () { URL.revokeObjectURL(thumb); picked = null; thumb = null; draw(); });
+            $("[data-remove]", slot).addEventListener("click", function () { URL.revokeObjectURL(thumb); picked = null; thumb = null; state.picked = null; state.thumb = null; draw(); });
           }
         };
         const take = function (f) {
@@ -275,20 +278,15 @@
           if (!/^image\//.test(f.type) && !/\.(heic|jpe?g|png|webp)$/i.test(f.name)) { showErr("Subí una imagen (captura de pantalla). Los PDF no se pueden leer."); return; }
           if (f.size > 15 * 1048576) { showErr("La imagen pesa demasiado. Probá con una captura de pantalla."); return; }
           showErr(""); btn.disabled = true;
-          shrink(f).then(function (r) { picked = { name: f.name, blob: r.blob, base64: r.base64 }; thumb = URL.createObjectURL(r.blob); btn.disabled = false; draw(); },
+          shrink(f).then(function (r) { picked = { name: f.name, blob: r.blob, base64: r.base64 }; thumb = URL.createObjectURL(r.blob); state.picked = picked; state.thumb = thumb; btn.disabled = false; draw(); },
             function () { btn.disabled = false; showErr("No pudimos abrir esa imagen. Probá con una captura de pantalla en JPG o PNG."); });
         };
         draw();
+        if (state.error) { showErr(state.error); state.error = ""; }
         form.addEventListener("submit", function (e) {
           e.preventDefault();
           if (!picked) { showErr("Subí el comprobante para que podamos verificar el pago."); return; }
-          btn.disabled = true; btn.textContent = "Leyendo comprobante…"; showErr("");
-          api({ action: "receipt", token: orderToken, entity: ent.id, image: picked.base64 }).then(function (r) {
-            O = Object.assign(O, r.order); steps.verify();
-          }, function (er) {
-            btn.disabled = false; btn.textContent = "Verificar pago";
-            showErr(RECEIPT_MSG[er.code] || errText(er));
-          });
+          steps.verify(api({ action: "receipt", token: orderToken, entity: ent.id, image: picked.base64 }));
         });
       });
   };
@@ -298,22 +296,56 @@
     return api({ action: "view", token: orderToken }).then(function (r) { O = Object.assign(O, r.order); route(); }, function () { /* se reintenta */ });
   }
   function route() {
-    if (O.status === "verified") { stopPoll(); steps.done(); }
-    else if (O.status === "review") { stopPoll(); steps.review(); }
+    if (O.status === "verified") { stopPoll(); if (steps.finish && $("[data-checks]")) steps.finish(); else steps.done(); }
+    else if (O.status === "review") { stopPoll(); steps.finish = null; steps.review(); }
     else if (O.status === "expired" || O.status === "rejected") { stopPoll(); expired(); }
   }
   function stopPoll() { clearInterval(pollId); pollId = null; }
 
-  steps.verify = function () {
+  /* Verificación: el comprobante se lee mientras pasa el escáner; después se espera el aviso del banco. */
+  steps.verify = function (reading) {
+    const rows = [
+      ["Subiendo comprobante", "Cifrado de punta a punta"],
+      ["Leyendo comprobante", "Monto, titular y cuentas"],
+      ["Esperando el aviso del banco", money(total, "PYG") + " para " + $("[data-merchant-name]").textContent],
+      ["Confirmando con el comercio", "Orden " + O.number]
+    ];
     render("verify",
       "<h1>Estamos verificando tu pago</h1><p class=\"lede\">Puede tardar unos segundos. No cierres esta página.</p>" +
-      '<div class="co-verify"><ol class="co-checks">' +
-      '<li class="is-ok"><span class="ic" aria-hidden="true"></span><span>Datos recibidos<br><small>Tu cuenta de origen en ' + esc(state.entity.name) + '</small></span><small></small></li>' +
-      '<li class="is-run"><span class="ic" aria-hidden="true"></span><span>Esperando el aviso del banco<br><small>' + money(total, "PYG") + " para " + esc($("[data-merchant-name]").textContent) + '</small></span><small></small></li>' +
-      '<li><span class="ic" aria-hidden="true"></span><span>Confirmando con el comercio<br><small>Orden ' + esc(O.number) + '</small></span><small></small></li></ol></div>',
-      function () {
-        stopPoll(); route();
-        if (O.status === "pending") pollId = setInterval(checkNow, 3000);
+      '<div class="co-verify"><div class="co-scan" data-scan>' + (state.thumb ? '<img src="' + state.thumb + '" alt="Comprobante subido">' : "") +
+      '<div class="co-scan-hl" data-hl style="left:8%;right:8%;top:24%;height:12%"></div><div class="co-scan-line" aria-hidden="true"></div>' +
+      '<div class="co-scan-corners" aria-hidden="true"><span></span><span></span><span></span><span></span></div></div>' +
+      '<ol class="co-checks" data-checks>' + rows.map(function (c) { return '<li><span class="ic" aria-hidden="true"></span><span>' + c[0] + "<br><small>" + esc(c[1]) + "</small></span><small data-t></small></li>"; }).join("") + "</ol></div>",
+      function (root) {
+        const items = $$("[data-checks] li", root), scan = $("[data-scan]", root);
+        let t0 = Date.now();
+        const mark = function (i, st) {
+          items[i].classList.toggle("is-run", st === "is-run");
+          items[i].classList.toggle("is-ok", st === "is-ok");
+          if (st === "is-ok") { $("[data-t]", items[i]).textContent = ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",") + " s"; t0 = Date.now(); }
+        };
+        const failBack = function (e) {
+          stopPoll(); steps.finish = null;
+          state.error = RECEIPT_MSG[e.code] || errText(e);
+          steps.transfer();
+        };
+        const waitBank = function () {
+          mark(2, "is-run");
+          steps.finish = function () {
+            mark(2, "is-ok"); mark(3, "is-ok");
+            scan.classList.add("is-done"); setTimeout(steps.done, 650);
+          };
+          stopPoll(); pollId = setInterval(checkNow, 3000); checkNow();
+        };
+        mark(0, "is-run");
+        if (!reading) { mark(0, "is-ok"); mark(1, "is-ok"); $("[data-hl]", root).classList.add("is-on"); waitBank(); return; }
+        setTimeout(function () { mark(0, "is-ok"); mark(1, "is-run"); }, 700);
+        reading.then(function (r) {
+          O = Object.assign(O, r.order);
+          mark(0, "is-ok"); mark(1, "is-ok");
+          $("[data-hl]", root).classList.add("is-on");
+          waitBank();
+        }, failBack);
       });
   };
 
@@ -367,6 +399,7 @@
   /* ---------- Arranque ---------- */
   let LINK = null;
   function fatal(msg) {
+    $(".co").classList.remove("is-loading");
     $("[data-timer-wrap]").hidden = true;
     $("[data-leave]").hidden = true;
     $("[data-progress]").hidden = true;

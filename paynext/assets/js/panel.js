@@ -188,6 +188,7 @@
     positive: function (v) { return v === "" || (Number(v.replace(",", ".")) > 0) || "Ingresá un monto mayor a cero."; },
     integer: function (v) { return v === "" || /^\d+$/.test(v) || "Usá solo números enteros."; },
     apppass: function (v) { return /^[a-zA-Z]{16}$/.test(v.replace(/\s+/g, "")) || "Son 16 letras, sin números."; },
+    ci: function (v) { return /^\d{5,10}$/.test(v.replace(/[\s.-]/g, "")) || "Ingresá tu cédula, entre 5 y 10 dígitos."; },
     account: function (v) { return /^\d{6,20}$/.test(v.replace(/[\s-]/g, "")) || "Entre 6 y 20 dígitos."; },
     slug: function (v) { return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || "Solo minúsculas, números y guiones."; },
     ipv4: function (v) { return /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(v.trim()) || "Ingresá una IPv4 válida."; },
@@ -680,12 +681,13 @@
       '<div class="field full"><span class="label">Banco</span><p style="margin:2px 0 0;font-size:14.5px"><strong style="font-weight:500">Solar Banco</strong> · solo guaraníes</p><span class="hint">Es el banco donde Paynext lee los avisos de transferencia recibida.</span></div>' +
       field({ name: "holder", label: "Titular", value: D.merchant.legalName || D.merchant.tradeName, rules: "required", full: true, hint: "Debe coincidir con la razón social o el RUC del comercio." }) +
       field({ name: "type", label: "Tipo de cuenta", type: "select", options: ["Cuenta corriente", "Caja de ahorro"] }) +
+      field({ name: "document", label: "Cédula de identidad del titular", rules: "required ci", full: true, hint: "Tus clientes la necesitan para transferir.", attrs: ' inputmode="numeric" autocomplete="off"' }) +
       field({ name: "number", label: "Número de cuenta", rules: "required account", full: true, attrs: ' inputmode="numeric" autocomplete="off"' }) +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Agregar cuenta</button></div></form>',
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         bindForm($("[data-acct-form]", body), async function (fd, form) {
-          const acc = { bank: "Solar Banco", holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), currency: "PYG", type: fd.get("type") };
+          const acc = { bank: "Solar Banco", holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), document: fd.get("document").replace(/\D/g, ""), currency: "PYG", type: fd.get("type") };
           const r = await submitting(form, function () { return window.PN_API.addBank(acc); }, "Cuenta agregada");
           if (r.ok) { D.channels.bank.push(r.value); closeDrawer(); renderAccounts(); }
         });

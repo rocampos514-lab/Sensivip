@@ -35,6 +35,7 @@
     ruc: function (v) { return !v.trim() || /^\d{5,8}-\d$/.test(v.trim()) || "El RUC debe tener el formato 80012345-6."; },
     phone: function (v) { return !v.trim() || /^\+?[\d\s]{8,16}$/.test(v) || "Usá el formato +595 981 000 000."; },
     url: function (v) { return !v.trim() || /^https?:\/\/[^\s.]+\.[^\s]{2,}$/.test(v.trim()) || "Ingresá una dirección web completa."; },
+    ci: function (v) { return /^\d{5,10}$/.test(v.replace(/[\s.-]/g, "")) || "Ingresá tu cédula, entre 5 y 10 dígitos."; },
     account: function (v) { return /^\d{6,20}$/.test(v.replace(/[\s-]/g, "")) || "Entre 6 y 20 dígitos."; },
     apppass: function (v) { return /^[a-zA-Z]{16}$/.test(v.replace(/\s+/g, "")) || "Son 16 letras, sin números."; },
     payid: function (v) { return /^\d{6,20}$/.test(v.trim()) || "El Pay ID tiene solo números."; }
@@ -169,6 +170,7 @@
       '<div class="alta-block" data-sec="transfer"><h2>Cuenta de Solar Banco</h2><p>Solo guaraníes. El titular debe coincidir con tu razón social o tu nombre.</p><div class="form-grid">' +
       field({ name: "holder", label: "Titular", value: bank ? bank.holder : (m.legalName || m.tradeName), full: true }) +
       field({ name: "type", label: "Tipo de cuenta", type: "select", value: bank ? bank.type : "Cuenta corriente", options: ["Cuenta corriente", "Caja de ahorro"] }) +
+      field({ name: "document", label: "Cédula de identidad del titular", value: bank ? bank.document : "", hint: "Tus clientes la necesitan para transferir.", attrs: ' inputmode="numeric" autocomplete="off"' }) +
       field({ name: "number", label: "Número de cuenta", value: bank ? bank.number : "", attrs: ' inputmode="numeric" autocomplete="off"' }) +
       '</div></div>' +
       '<div class="alta-block" data-sec="binance"><h2>Binance Pay</h2><p>Para confirmar tus cobros usamos una clave de solo lectura. En Binance: Perfil → Gestión de API → Crear API → habilitá únicamente «Enable Reading». No actives retiros, transferencias ni trading.</p><div class="form-grid">' +
@@ -183,6 +185,7 @@
       $('[data-sec="binance"]', view).hidden = !form.elements.binance.checked;
       $('[name="number"]', form).dataset.rules = form.elements.transfer.checked ? "required account" : "";
       $('[name="holder"]', form).dataset.rules = form.elements.transfer.checked ? "required" : "";
+      $('[name="document"]', form).dataset.rules = form.elements.transfer.checked ? "required ci" : "";
       $('[name="payId"]', form).dataset.rules = form.elements.binance.checked ? "required payid" : "";
       const need = form.elements.binance.checked && !D.credentials.binance;
       $('[name="apiKey"]', form).dataset.rules = need ? "required" : "";
@@ -199,8 +202,8 @@
       run($(".btn-primary", form), async function () {
         const fd = new FormData(form);
         if (t) {
-          const next = { bank: "Solar Banco", holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), currency: "PYG", type: fd.get("type") };
-          const same = bank && bank.holder === next.holder && bank.number === next.number && bank.type === next.type;
+          const next = { bank: "Solar Banco", holder: fd.get("holder").trim(), number: fd.get("number").replace(/[\s-]/g, ""), document: fd.get("document").replace(/\D/g, ""), currency: "PYG", type: fd.get("type") };
+          const same = bank && bank.holder === next.holder && bank.number === next.number && bank.type === next.type && bank.document === next.document;
           if (!same) {
             if (bank) await api.removeBank(bank.id);
             D.channels.bank = [await api.addBank(next)];

@@ -162,7 +162,7 @@
       merchant: mapMerchant(merchantRow),
       user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone, role: "Titular", isAdmin: !!profile.is_admin, provider: (user.app_metadata && user.app_metadata.provider) || "email" },
       channels: {
-        bank: bank.map(function (a) { return { id: a.id, bank: a.bank, holder: a.holder, number: a.number, currency: a.currency, type: a.account_type, status: a.active ? "active" : "off" }; }),
+        bank: bank.map(function (a) { return { id: a.id, bank: a.bank, holder: a.holder, number: a.number, document: a.document || "", currency: a.currency, type: a.account_type, status: a.active ? "active" : "off" }; }),
         mailbox: { address: merchantRow.mailbox_address || "" },
         binance: binance ? { id: binance.id, payId: binance.pay_id, nickname: binance.nickname } : null
       },
@@ -231,8 +231,8 @@
     },
     async mailbox(address) { await ok(db.from("merchants").update({ mailbox_address: address }).eq("id", mid())); },
     async addBank(a) {
-      const r = await ok(db.from("bank_accounts").insert({ merchant_id: mid(), bank: a.bank, holder: a.holder, account_type: a.type, currency: a.currency, number: a.number }).select().single());
-      return { id: r.id, bank: r.bank, holder: r.holder, number: r.number, currency: r.currency, type: r.account_type, status: "active" };
+      const r = await ok(db.from("bank_accounts").insert({ merchant_id: mid(), bank: a.bank, holder: a.holder, account_type: a.type, currency: a.currency, number: a.number, document: a.document || "" }).select().single());
+      return { id: r.id, bank: r.bank, holder: r.holder, number: r.number, document: r.document || "", currency: r.currency, type: r.account_type, status: "active" };
     },
     async removeBank(id) { await ok(db.from("bank_accounts").delete().eq("id", id)); },
     async binance(payId, nickname) {

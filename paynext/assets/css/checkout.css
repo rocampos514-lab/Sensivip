@@ -235,3 +235,13 @@
   .co-scan { max-width: 240px; }
   .co-done h1 { font-size: 24px; }
 }
+
+/* Carga inicial: el primer pedido al servidor puede tardar unos segundos. */
+.co.is-loading .co-progress, .co.is-loading .co-leave, .co.is-loading [data-timer-wrap] { visibility: hidden; }
+.co-loading { display: grid; justify-items: center; gap: 6px; padding: 12vh 0 0; text-align: center; animation: coIn .4s ease both; }
+.co-loading-mark { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--white); box-shadow: 0 1px 0 rgba(10,19,48,.04), 0 8px 24px rgba(2,75,229,.10); margin-bottom: 14px; }
+.co-loading-mark::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--blue-tint); border-top-color: var(--blue); animation: spin .9s linear infinite; }
+.co-loading p { margin: 0; font-size: 17px; font-weight: 500; color: var(--ink); }
+.co-loading small { font-size: 14px; color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { .co-loading-mark::before { animation-duration: 2.4s; } }
+.co.is-loading .co-summary > * { visibility: hidden; }
