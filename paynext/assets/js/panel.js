@@ -1326,7 +1326,7 @@
   /* ---------- Administración (solo administradores) ---------- */
   const ACCT = { onboarding: ["En alta", "st-wait"], pending_review: ["Por revisar", "st-review"], active: ["Activo", "st-ok"], suspended: ["Suspendido", "st-off"] };
   function acctPill(s) { return '<span class="status ' + ACCT[s][1] + '">' + ACCT[s][0] + "</span>"; }
-  const ID_KINDS = [["account_last4", "Últimos 4 dígitos de la cuenta"], ["account_full", "Cuenta completa"], ["phone_last4", "Últimos 4 dígitos del teléfono"]];
+  const ID_KINDS = [["account_last4", "Últimos 4 dígitos de la cuenta"], ["account_first4", "Primeros 4 dígitos de la cuenta (sin ceros)"], ["account_full", "Cuenta completa"], ["phone_last4", "Últimos 4 dígitos del teléfono"]];
 
   function credLine(m) {
     const by = {};

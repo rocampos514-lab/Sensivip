@@ -27,7 +27,7 @@
   };
 
   let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null;
-  const state = { email: "", entity: null, identifier: "", name: "" };
+  const state = { email: "", entity: null };
   const MSG = {
     link_not_found: "Este link de pago no existe o ya no está disponible.",
     link_full: "Este link alcanzó su límite de pagos.",
@@ -193,44 +193,102 @@
       });
   };
 
+  /* Reduce la captura en el navegador: ligera para subir y para guardar, y siempre JPEG. */
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        let q = 0.85;
+        (function pass() {
+          c.toBlob(function (blob) {
+            if (!blob) { reject(new Error("img")); return; }
+            if (blob.size > 1500000 && q > 0.4) { q -= 0.15; pass(); return; }
+            if (blob.size > 1900000) { reject(new Error("big")); return; }
+            const r = new FileReader();
+            r.onload = function () { resolve({ blob: blob, base64: String(r.result).split(",")[1] }); };
+            r.onerror = function () { reject(new Error("img")); };
+            r.readAsDataURL(blob);
+          }, "image/jpeg", q);
+        })();
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("img")); };
+      img.src = url;
+    });
+  }
+
+  const RECEIPT_MSG = {
+    receipt_unreadable: "No pudimos leer el comprobante. Subí una captura completa y nítida, sin recortes.",
+    receipt_unreadable_field: "",
+    receipt_amount: "El monto del comprobante no coincide con el de la orden. Revisá que hayas transferido el monto exacto.",
+    receipt_status: "El comprobante figura como rechazado o con error. Si la transferencia no se hizo, volvé a intentarla.",
+    receipt_destination_bank: "El comprobante no es de una transferencia a Solar Banco.",
+    receipt_destination_name: "El destinatario del comprobante no coincide con el titular de la cuenta indicada.",
+    receipt_destination_account: "La cuenta destinataria del comprobante no coincide con la cuenta indicada.",
+    receipt_payer_name: "No se ve tu nombre completo en el comprobante. Subí una captura donde aparezca.",
+    receipt_identifier: "No se ve el número de tu cuenta de origen en el comprobante. Subí una captura donde aparezca.",
+    receipts_unavailable: "La lectura de comprobantes no está disponible en este momento. Intentá de nuevo en unos minutos.",
+    receipts_busy: "Hay mucha demanda ahora. Probá de nuevo en un momento.",
+    too_many_attempts: "Llegaste al máximo de intentos para esta orden. Si ya transferiste, avisale al comercio.",
+    order_closed: "Esta orden ya no admite comprobantes.",
+    invalid_image: "No pudimos procesar esa imagen. Probá con una captura de pantalla."
+  };
+
   steps.transfer = function () {
     const a = O.receiving, ent = state.entity;
-    const kindLabel = ent.kind === "account_full" ? "N.º de tu cuenta completo" : ent.kind === "phone_last4" ? "Últimos 4 dígitos de tu teléfono" : "Últimos 4 dígitos de tu cuenta";
-    const maxLen = ent.kind === "account_full" ? 20 : 4;
     render("transfer",
-      back("bank") + "<h1>Transferí a esta cuenta</h1><p class=\"lede\">Enviá el monto exacto desde " + esc(ent.name) + " y completá los datos de tu cuenta.</p>" +
+      back("bank") + "<h1>Transferí a esta cuenta</h1><p class=\"lede\">Enviá el monto exacto desde " + esc(ent.name) + " y subí la captura del comprobante.</p>" +
       '<div class="co-block"><dl class="co-pay-data"><div class="co-pd-head"><span class="co-bank-mono">' + esc(initials(a.bank)) + "</span><div><strong>" + esc(a.bank) + "</strong><small>" + esc(a.type || "Cuenta") + " en guaraníes</small></div></div>" +
       '<div class="co-pd-row amount"><dt>Monto exacto</dt><dd>' + money(total, "PYG") + "</dd>" + copyBtn(String(total), "Monto") + "</div>" +
       '<div class="co-pd-row"><dt>N.º de cuenta</dt><dd class="mono">' + esc(a.number) + "</dd>" + copyBtn(a.number, "Cuenta") + "</div>" +
       '<div class="co-pd-row"><dt>Titular</dt><dd>' + esc(a.holder) + "</dd>" + copyBtn(a.holder, "Titular") + "</div>" +
       "</dl></div>" +
-      '<form novalidate data-form><p class="co-section-label">Tu cuenta de origen</p>' +
-      '<div class="field"><label for="ident">' + kindLabel + '</label><input class="input mono" id="ident" name="ident" inputmode="numeric" autocomplete="off" maxlength="' + maxLen + '" value="' + esc(state.identifier) + '"><p class="err" role="alert"></p></div>' +
-      '<div class="field" style="margin-top:14px"><label for="pname">Nombre del titular de la cuenta</label><input class="input" id="pname" name="pname" autocomplete="name" value="' + esc(state.name) + '"><p class="err" role="alert"></p></div>' +
+      '<form novalidate data-form><p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
       '<p class="co-err" data-err role="alert"></p>' +
-      '<div class="co-actions"><button class="btn btn-primary" type="submit">Ya transferí</button></div>' +
-      '<p class="co-fine">Confirmamos el pago contra el aviso que Solar Banco envía al comercio.</p></form>',
+      '<div class="co-actions"><button class="btn btn-primary" type="submit">Verificar pago</button></div>' +
+      '<p class="co-fine">Leemos tu nombre, tu cuenta y el destino del comprobante y confirmamos el pago con el aviso de Solar Banco.</p></form>',
       function (root) {
         bindCopy(root);
-        const form = $("[data-form]", root), id = form.elements.ident, nm = form.elements.pname;
-        const vId = function () {
-          const d = id.value.replace(/\D/g, "");
-          if (!d) return "Completá este dato.";
-          if (ent.kind === "account_full") return d.length >= 6 && d.length <= 20 ? "" : "Ingresá el número de cuenta completo.";
-          return d.length === 4 ? "" : "Ingresá exactamente 4 dígitos.";
+        const slot = $("[data-file-slot]", root), form = $("[data-form]", root), btn = $("button[type=submit]", form);
+        let picked = null, thumb = null;
+        const showErr = function (m) { fail(root, m); const d = $(".co-drop", slot); if (d) d.classList.toggle("is-invalid", !!m); };
+        const draw = function () {
+          if (!picked) {
+            slot.innerHTML = '<label class="co-drop" data-drop>' + ICON.upload + "<strong>Subí la captura del comprobante</strong><small>JPG, PNG o WebP · imagen completa y nítida</small>" +
+              '<input type="file" accept="image/png,image/jpeg,image/webp,image/heic" aria-label="Subir comprobante" data-file></label>';
+            const drop = $("[data-drop]", slot), input = $("[data-file]", slot);
+            input.addEventListener("change", function () { take(input.files[0]); });
+            ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("is-over"); }); });
+            ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function () { drop.classList.remove("is-over"); }); });
+            drop.addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); });
+          } else {
+            slot.innerHTML = '<div class="co-file"><span class="co-file-thumb" style="background-image:url(' + thumb + ')"></span><div><strong>' + esc(picked.name) + "</strong><small>" + (picked.blob.size / 1024).toFixed(0) + ' KB</small></div><button class="btn-text" type="button" data-remove>Quitar</button></div>';
+            $("[data-remove]", slot).addEventListener("click", function () { URL.revokeObjectURL(thumb); picked = null; thumb = null; draw(); });
+          }
         };
-        const vNm = function () { return nm.value.trim().split(/\s+/).filter(Boolean).length >= 2 ? "" : "Ingresá nombre y apellido como figuran en tu banco."; };
+        const take = function (f) {
+          if (!f) return;
+          if (!/^image\//.test(f.type) && !/\.(heic|jpe?g|png|webp)$/i.test(f.name)) { showErr("Subí una imagen (captura de pantalla). Los PDF no se pueden leer."); return; }
+          if (f.size > 15 * 1048576) { showErr("La imagen pesa demasiado. Probá con una captura de pantalla."); return; }
+          showErr(""); btn.disabled = true;
+          shrink(f).then(function (r) { picked = { name: f.name, blob: r.blob, base64: r.base64 }; thumb = URL.createObjectURL(r.blob); btn.disabled = false; draw(); },
+            function () { btn.disabled = false; showErr("No pudimos abrir esa imagen. Probá con una captura de pantalla en JPG o PNG."); });
+        };
+        draw();
         form.addEventListener("submit", function (e) {
           e.preventDefault();
-          const m1 = vId(), m2 = vNm();
-          setErr(id.closest(".field"), m1); setErr(nm.closest(".field"), m2);
-          if (m1) { id.focus(); return; }
-          if (m2) { nm.focus(); return; }
-          state.identifier = id.value.replace(/\D/g, ""); state.name = nm.value.trim();
-          const btn = $("button[type=submit]", form); btn.disabled = true; fail(root, "");
-          api({ action: "payer", token: orderToken, entity: ent.id, identifier: state.identifier, name: state.name }).then(function (r) {
+          if (!picked) { showErr("Subí el comprobante para que podamos verificar el pago."); return; }
+          btn.disabled = true; btn.textContent = "Leyendo comprobante…"; showErr("");
+          api({ action: "receipt", token: orderToken, entity: ent.id, image: picked.base64 }).then(function (r) {
             O = Object.assign(O, r.order); steps.verify();
-          }, function (er) { btn.disabled = false; fail(root, errText(er)); });
+          }, function (er) {
+            btn.disabled = false; btn.textContent = "Verificar pago";
+            showErr(RECEIPT_MSG[er.code] || errText(er));
+          });
         });
       });
   };

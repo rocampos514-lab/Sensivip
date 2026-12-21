@@ -73,5 +73,26 @@ class Store:
             "p_entity": n.entity, "p_amount": str(n.amount), "p_credit_account": n.credit_account})
         return (res or {}).get("result", "")
 
+    def purge_receipts(self, days: int = 30) -> int:
+        """Borra del almacenamiento los comprobantes con más de `days` días y limpia las órdenes."""
+        rows = self._call("POST", "/rpc/engine_receipts_expired", {"p_days": days}) or []
+        cleared = []
+        for r in rows:
+            path = urllib.parse.quote(r["path"], safe="/")
+            req = urllib.request.Request(
+                self.base.replace("/rest/v1", "") + "/storage/v1/object/receipts/" + path, method="DELETE",
+                headers={"apikey": self.key, "Authorization": "Bearer " + self.key})
+            try:
+                urllib.request.urlopen(req, timeout=self.timeout).read()
+                cleared.append(r["order_id"])
+            except urllib.error.HTTPError as e:
+                if e.code == 404:  # ya no estaba: igual se limpia la orden
+                    cleared.append(r["order_id"])
+            except urllib.error.URLError:
+                pass
+        if cleared:
+            self._call("POST", "/rpc/engine_receipts_cleared", {"p_ids": cleared})
+        return len(cleared)
+
     def expire_orders(self) -> int:
         return self._call("POST", "/rpc/engine_expire_orders", {}) or 0

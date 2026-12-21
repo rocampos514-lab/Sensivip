@@ -1,6 +1,7 @@
 // API pública del checkout del comprador. No exige sesión: el comprador solo conoce el token de su orden.
 // Toda la lógica de negocio vive en las funciones engine_* de la base (solo ejecutables con service_role).
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { buildPrompt, judge, parseExtraction, SCHEMA, type IdKind } from "./receipt.ts";
 
 const ALLOWED = [
   /^https:\/\/golden-flan-a18bb6\.netlify\.app$/,
@@ -54,11 +55,6 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
   return { m, l, methods };
 }
 
-async function entities() {
-  const { data } = await db.from("bank_entities").select("id, name, icon_path, payer_id_kind").eq("active", true).order("sort").order("name");
-  return (data ?? []).map((e) => ({ id: e.id, name: e.name, icon: publicUrl("entity-icons", e.icon_path), kind: e.payer_id_kind }));
-}
-
 async function view(token: string) {
   const { data, error } = await db.rpc("engine_order_view", { p_token: token });
   if (error || !data) throw new Fail("order_not_found", 404);
@@ -71,6 +67,48 @@ async function view(token: string) {
 function token(body: Record<string, unknown>): string {
   if (typeof body.token !== "string" || !TOKEN.test(body.token)) throw new Fail("order_not_found", 404);
   return body.token;
+}
+
+/** Base64 → bytes, solo JPEG real (el navegador lo reduce antes de enviarlo). */
+function decodeJpeg(v: unknown): Uint8Array {
+  if (typeof v !== "string" || v.length < 100 || v.length > 2_800_000 || !/^[A-Za-z0-9+/]+=*$/.test(v)) throw new Fail("invalid_image");
+  let bin: string;
+  try { bin = atob(v); } catch { throw new Fail("invalid_image"); }
+  const b = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  if (b.length > 2_000_000 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new Fail("invalid_image");
+  return b;
+}
+
+function b64(b: Uint8Array): string {
+  let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function readWithModel(apiKey: string, bytes: Uint8Array, kind: IdKind): Promise<string | null> {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 35000);
+  try {
+    const r = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST", signal: ctl.signal,
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: Deno.env.get("OPENAI_VISION_MODEL") || "gpt-6.1-terra", store: false, max_output_tokens: 1200,
+        input: [{ role: "user", content: [
+          { type: "input_text", text: buildPrompt(kind) },
+          { type: "input_image", image_url: "data:image/jpeg;base64," + b64(bytes), detail: "original" },
+        ] }],
+        text: { format: { type: "json_schema", name: "bank_transfer_receipt", strict: true, schema: SCHEMA } },
+      }),
+    });
+    if (!r.ok) { console.error("openai status", r.status); if (r.status === 401) throw new Fail("receipts_unavailable", 503); if (r.status === 429) throw new Fail("receipts_busy", 503); return null; }
+    const j = await r.json();
+    if (j.status !== "completed") return null;
+    for (const item of j.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") return c.text as string;
+    return null;
+  } catch (e) {
+    if (e instanceof Fail) throw e;
+    console.error("openai error", e instanceof Error ? e.name : "error");
+    return null;
+  } finally { clearTimeout(timer); }
 }
 
 async function handle(body: Record<string, unknown>) {
@@ -107,12 +145,35 @@ async function handle(body: Record<string, unknown>) {
     }
     case "view":
       return { order: await view(token(body)) };
-    case "payer": {
+    case "receipt": {
       const t = token(body);
       if (typeof body.entity !== "string" || !/^[0-9a-f-]{36}$/.test(body.entity)) throw new Fail("invalid_entity");
-      const ident = typeof body.identifier === "string" ? body.identifier : "";
-      const name = typeof body.name === "string" ? body.name.trim().slice(0, 120) : "";
-      const { error } = await db.rpc("engine_set_payer", { p_token: t, p_entity: body.entity, p_identifier: ident, p_name: name });
+      const apiKey = Deno.env.get("OPENAI_API_KEY");
+      if (!apiKey) throw new Fail("receipts_unavailable", 503);
+      const bytes = decodeJpeg(body.image);
+      const { data: o } = await db.from("orders").select("id, merchant_id, amount, status, method, expires_at").eq("public_token", t).maybeSingle();
+      if (!o) throw new Fail("order_not_found", 404);
+      if (o.method !== "transfer" || o.status !== "pending" || new Date(o.expires_at) < new Date()) throw new Fail("order_closed");
+      const { data: ent } = await db.from("bank_entities").select("id, payer_id_kind").eq("id", body.entity).eq("active", true).maybeSingle();
+      if (!ent) throw new Fail("invalid_entity");
+      const { data: acct } = await db.from("bank_accounts").select("holder, number").eq("merchant_id", o.merchant_id).eq("bank", "Solar Banco").eq("active", true).order("created_at").limit(1).maybeSingle();
+      if (!acct) throw new Fail("method_unavailable");
+      // Tope de lecturas por orden (cada una cuesta). El incremento es atómico.
+      const { data: att } = await db.rpc("engine_receipt_attempt", { p_token: t });
+      if (att !== true) throw new Fail("too_many_attempts", 429);
+      const kind = ent.payer_id_kind as IdKind;
+      const text = await readWithModel(apiKey, bytes, kind);
+      const x = text ? parseExtraction(text) : null;
+      if (!x) throw new Fail("receipt_unreadable");
+      const v = judge(x, { amount: Number(o.amount), holder: acct.holder, number: acct.number, kind });
+      if (!v.ok) throw new Fail("receipt_" + v.reason, 422);
+      const path = `${o.merchant_id}/${o.id}.jpg`;
+      const up = await db.storage.from("receipts").upload(path, bytes, { contentType: "image/jpeg", upsert: true });
+      if (up.error) throw new Fail("server_error", 500);
+      // Se guarda la lectura sin el identificador completo de cuentas.
+      const keep = Object.fromEntries(Object.entries(x).filter(([k]) => !k.includes("identifier") && !k.includes("account")).map(([k, f]) => [k, f.value]));
+      await db.from("orders").update({ receipt_path: path, receipt_data: { ...keep, dest_account: v.destAccount } }).eq("id", o.id);
+      const { error } = await db.rpc("engine_set_payer", { p_token: t, p_entity: ent.id, p_identifier: v.identifier, p_name: v.payerName });
       if (error) throw new Fail(/invalid_identifier|invalid_entity|order_not_found/.exec(error.message)?.[0] ?? "order_failed");
       return { order: await view(t) };
     }
@@ -133,8 +194,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response(JSON.stringify({ error: "bad_request" }), { status: 405, headers });
   try {
     const raw = await req.text();
-    if (raw.length > 4000) throw new Fail("bad_request");
+    if (raw.length > 3_000_000) throw new Fail("bad_request");
     const body = JSON.parse(raw);
+    if (body && body.action !== "receipt" && raw.length > 4000) throw new Fail("bad_request");
     if (!body || typeof body !== "object") throw new Fail("bad_request");
     return new Response(JSON.stringify(await handle(body)), { status: 200, headers });
   } catch (e) {

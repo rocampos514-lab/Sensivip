@@ -68,6 +68,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     signal.signal(signal.SIGINT, lambda *_: done.set())
     last_expire = 0.0
+    last_purge = -3600.0
     while not done.is_set():
         try:
             rows = store.list_mailboxes()
@@ -90,6 +91,11 @@ def main():
             if time.monotonic() - last_expire > 60:
                 store.expire_orders()
                 last_expire = time.monotonic()
+            if time.monotonic() - last_purge > 3600:
+                n = store.purge_receipts()
+                last_purge = time.monotonic()
+                if n:
+                    log.info("comprobantes vencidos eliminados: %d", n)
         except StoreError as e:
             log.warning("no se pudo actualizar la lista de buzones: %s", e)
         done.wait(REFRESH_SECONDS)
