@@ -24,7 +24,8 @@
   function friendly(e) {
     const m = (e && e.message) || "";
     if (e && e.code === "23505") return "Ya existe un registro con ese dato.";
-    if (/Cargá|Elegí|enviada/.test(m)) return m;
+    if (e && e.userMessage) return m;
+    if (/Cargá|Elegí|enviada|Conectá/.test(m)) return m;
     if (/fetch|network/i.test(m)) return "Sin conexión. Revisá tu internet e intentá de nuevo.";
     return "No pudimos guardar los cambios. Intentá de nuevo.";
   }
@@ -35,6 +36,7 @@
     phone: function (v) { return !v.trim() || /^\+?[\d\s]{8,16}$/.test(v) || "Usá el formato +595 981 000 000."; },
     url: function (v) { return !v.trim() || /^https?:\/\/[^\s.]+\.[^\s]{2,}$/.test(v.trim()) || "Ingresá una dirección web completa."; },
     account: function (v) { return /^\d{6,20}$/.test(v.replace(/[\s-]/g, "")) || "Entre 6 y 20 dígitos."; },
+    apppass: function (v) { return /^[a-zA-Z]{16}$/.test(v.replace(/\s+/g, "")) || "Son 16 letras, sin números."; },
     payid: function (v) { return /^\d{6,20}$/.test(v.trim()) || "El Pay ID tiene solo números."; }
   };
   function field(o) {
@@ -169,9 +171,11 @@
       field({ name: "type", label: "Tipo de cuenta", type: "select", value: bank ? bank.type : "Cuenta corriente", options: ["Cuenta corriente", "Caja de ahorro"] }) +
       field({ name: "number", label: "Número de cuenta", value: bank ? bank.number : "", attrs: ' inputmode="numeric" autocomplete="off"' }) +
       '</div></div>' +
-      '<div class="alta-block" data-sec="binance"><h2>Binance Pay</h2><p>La clave de solo lectura que usamos para confirmar tus cobros se configura con vos durante la validación de tu cuenta.</p><div class="form-grid">' +
+      '<div class="alta-block" data-sec="binance"><h2>Binance Pay</h2><p>Para confirmar tus cobros usamos una clave de solo lectura. En Binance: Perfil → Gestión de API → Crear API → habilitá únicamente «Enable Reading». No actives retiros, transferencias ni trading.</p><div class="form-grid">' +
       field({ name: "payId", label: "Pay ID", value: bn ? bn.payId : "", attrs: ' inputmode="numeric" autocomplete="off"', hint: "Lo encontrás en Binance, en Pay." }) +
       field({ name: "nickname", label: "Nombre visible", value: bn ? bn.nickname : "", hint: "Opcional" }) +
+      field({ name: "apiKey", label: "API key", value: "", full: true, attrs: ' autocomplete="off" spellcheck="false"', hint: D.credentials.binance ? "Ya guardada (" + D.credentials.binance.hint + "). Dejalo vacío para conservarla." : "" }) +
+      field({ name: "apiSecret", label: "API secret", type: "password", value: "", full: true, attrs: ' autocomplete="new-password" spellcheck="false"', hint: D.credentials.binance ? "Dejalo vacío para conservar el actual." : "Se guarda cifrado y no se vuelve a mostrar." }) +
       "</div></div></div></div>" + actions(true) + "</form>";
     const form = $("[data-form]", view);
     const sync = function () {
@@ -180,6 +184,9 @@
       $('[name="number"]', form).dataset.rules = form.elements.transfer.checked ? "required account" : "";
       $('[name="holder"]', form).dataset.rules = form.elements.transfer.checked ? "required" : "";
       $('[name="payId"]', form).dataset.rules = form.elements.binance.checked ? "required payid" : "";
+      const need = form.elements.binance.checked && !D.credentials.binance;
+      $('[name="apiKey"]', form).dataset.rules = need ? "required" : "";
+      $('[name="apiSecret"]', form).dataset.rules = need ? "required" : "";
       $("[data-method-err]", view).textContent = "";
     };
     form.elements.transfer.addEventListener("change", sync); form.elements.binance.addEventListener("change", sync);
@@ -199,8 +206,14 @@
             D.channels.bank = [await api.addBank(next)];
           }
         } else if (bank) { await api.removeBank(bank.id); D.channels.bank = []; }
-        if (b) D.channels.binance = await api.binance(fd.get("payId").trim(), fd.get("nickname").trim());
-        else if (bn) { await api.removeBinance(); D.channels.binance = null; }
+        if (b) {
+          D.channels.binance = await api.binance(fd.get("payId").trim(), fd.get("nickname").trim());
+          const k = fd.get("apiKey").trim(), sec = fd.get("apiSecret").trim();
+          if (k || sec) D.credentials.binance = await api.saveCredential("binance", { apiKey: k, apiSecret: sec });
+        } else if (bn) {
+          await api.removeBinance(); D.channels.binance = null;
+          if (D.credentials.binance) { await api.removeCredential("binance"); delete D.credentials.binance; }
+        }
         await api.onboarding({ acceptsTransfer: t, acceptsBinance: b });
         D.merchant.acceptsTransfer = t; D.merchant.acceptsBinance = b;
         await advance(2);
@@ -209,20 +222,26 @@
   };
 
   views.correo = function () {
-    const m = D.merchant;
+    const m = D.merchant, cred = D.credentials.gmail;
     view.innerHTML = "<h1>Correo donde llegan los avisos</h1><p class=\"lede\">Solar Banco te envía un aviso por cada transferencia recibida. Paynext lo lee para confirmar el pago de tus clientes.</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px">' +
-      '<div class="alta-block"><div class="form-grid">' + field({ name: "mailbox", label: "Cuenta de Gmail", type: "email", value: m.mailbox, rules: "required email", full: true, hint: "Debe ser la casilla registrada en Solar Banco para recibir los avisos de transferencias.", attrs: ' autocomplete="email" placeholder="pagos@gmail.com"' }) + "</div></div>" +
-      '<div class="alta-block"><h2>Qué sigue</h2><p>Cuando revisemos tu solicitud nos ponemos en contacto para crear juntos la contraseña de aplicación de Google. Es una clave exclusiva para Paynext que podés revocar cuando quieras sin cambiar tu contraseña principal. Solo leemos los avisos de Solar Banco, nunca el resto de tu correo.</p></div>' +
+      '<div class="alta-block"><div class="form-grid">' +
+      field({ name: "mailbox", label: "Cuenta de Gmail", type: "email", value: m.mailbox, rules: "required email", full: true, hint: "Debe ser la casilla registrada en Solar Banco para recibir los avisos de transferencias.", attrs: ' autocomplete="email" placeholder="pagos@gmail.com"' }) +
+      field({ name: "password", label: "Contraseña de aplicación", type: "password", value: "", full: true, rules: cred ? "" : "required apppass", attrs: ' autocomplete="new-password" spellcheck="false" placeholder="xxxx xxxx xxxx xxxx"', hint: cred ? "Ya guardada. Dejalo vacío para conservarla." : "Son 16 letras que genera Google. Se guarda cifrada y no se vuelve a mostrar." }) +
+      "</div></div>" +
+      '<div class="alta-block"><h2>Cómo crear la contraseña de aplicación</h2><ol class="steps-help"><li>Entrá a <strong>myaccount.google.com/apppasswords</strong> con esa cuenta. Si no aparece, activá antes la verificación en dos pasos.</li><li>Escribí «Paynext» como nombre y creá la contraseña.</li><li>Copiá las 16 letras y pegalas arriba.</li></ol><p>Es una clave exclusiva para Paynext que podés revocar cuando quieras sin cambiar tu contraseña principal. Solo leemos los avisos de Solar Banco, nunca el resto de tu correo.</p></div>' +
       "</div></div>" + actions(true) + "</form>";
     const form = $("[data-form]", view); wire(form); bindBack();
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (!validate(form)) return;
       run($(".btn-primary", form), async function () {
-        const v = form.elements.mailbox.value.trim();
-        await api.onboarding({ mailbox: v });
-        D.merchant.mailbox = v;
+        const v = form.elements.mailbox.value.trim().toLowerCase(), pw = form.elements.password.value;
+        if (pw || !cred || cred.hint !== v) {
+          if (!pw) throw Object.assign(new Error("Ingresá la contraseña de aplicación de esa cuenta."), { userMessage: true });
+          D.credentials.gmail = await api.saveCredential("gmail", { address: v, password: pw });
+          D.merchant.mailbox = v; D.channels.mailbox.address = v;
+        }
         await advance(3);
       });
     });

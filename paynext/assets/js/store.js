@@ -84,6 +84,11 @@
   function mapLink(l, uses) {
     return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
   }
+  function credMap(rows) {
+    const o = {};
+    (rows || []).forEach(function (r) { o[r.kind] = { hint: r.hint, status: r.status, detail: r.status_detail, checkedAt: r.checked_at }; });
+    return o;
+  }
   function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
   function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, iconPath: e.icon_path, iconUrl: e.icon_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/entity-icons/" + e.icon_path : null, active: e.active, sort: e.sort }; }
   function buildDaily(orders, today) {
@@ -125,7 +130,8 @@
       db.from("webhook_endpoints").select("*").eq("merchant_id", mid).maybeSingle(),
       db.from("webhook_deliveries").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25),
       db.from("plans").select("*").order("sort").order("price_pyg"),
-      db.from("bank_entities").select("*").order("sort").order("name")
+      db.from("bank_entities").select("*").order("sort").order("name"),
+      db.from("merchant_credentials").select("kind, hint, status, status_detail, checked_at").eq("merchant_id", mid)
     ]);
     res.forEach(function (r) { fail(r.error); });
     const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
@@ -157,6 +163,7 @@
       },
       plans: plans,
       entities: entities,
+      credentials: credMap(res[10].data),
       products: products.map(function (p) { return mapProduct(p, soldBy[p.id]); }),
       orders: orders,
       daily: buildDaily(orders, today),
@@ -200,6 +207,22 @@
         require_name: s.requireName, auto_review: s.autoReview, receipt_email: s.receiptEmail,
         timezone: s.timezone, language: s.language, default_currency: defaultCurrency
       }).eq("id", mid()));
+    },
+    /* Claves cifradas: viajan a una función segura y nunca vuelven al navegador */
+    async saveCredential(kind, payload) {
+      const r = await db.functions.invoke("save-credential", { body: Object.assign({ kind: kind }, payload) });
+      if (r.error) {
+        let msg = "";
+        try { msg = (await r.error.context.json()).error || ""; } catch (e) { /* sin cuerpo */ }
+        const e = new Error(msg || "No pudimos guardar la clave. Intentá de nuevo.");
+        e.userMessage = !!msg;
+        throw e;
+      }
+      return { hint: r.data.hint, status: r.data.status, detail: r.data.detail || "" };
+    },
+    async removeCredential(kind) {
+      const r = await db.functions.invoke("save-credential", { body: { kind: kind, action: "delete" } });
+      if (r.error) throw new Error("No pudimos quitar la clave.");
     },
     async mailbox(address) { await ok(db.from("merchants").update({ mailbox_address: address }).eq("id", mid())); },
     async addBank(a) {
@@ -275,9 +298,9 @@
 
     /* Administración */
     async adminMerchants() {
-      const rows = await ok(db.from("merchants").select("*, profiles:owner_id(full_name, notif_email, phone), bank_accounts(holder, number), binance_accounts(pay_id)").order("created_at", { ascending: false }));
+      const rows = await ok(db.from("merchants").select("*, profiles:owner_id(full_name, notif_email, phone), bank_accounts(holder, number), binance_accounts(pay_id), merchant_credentials(kind, status)").order("created_at", { ascending: false }));
       return rows.map(function (m) {
-        return Object.assign(mapMerchant(m), { ownerName: m.profiles ? m.profiles.full_name : "", ownerEmail: m.profiles ? m.profiles.notif_email : "", ownerPhone: m.profiles ? m.profiles.phone : "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null });
+        return Object.assign(mapMerchant(m), { ownerName: m.profiles ? m.profiles.full_name : "", ownerEmail: m.profiles ? m.profiles.notif_email : "", ownerPhone: m.profiles ? m.profiles.phone : "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
       });
     },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },

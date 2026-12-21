@@ -80,7 +80,7 @@
   /* ================= Operaciones con el servidor ================= */
   function friendly(e, map) {
     if (e && map && map[e.code]) return map[e.code];
-    if (e && e.code === "bad_current") return e.message;
+    if (e && (e.code === "bad_current" || e.userMessage)) return e.message;
     if (e && e.code === "23505") return "Ya existe un registro con ese dato.";
     if (e && (e.code === "42501" || /row-level security|permission denied/i.test(e.message || ""))) return "No tenés permiso para realizar esta acción.";
     if (e && /fetch|network|failed to/i.test(e.message || "")) return "Sin conexión. Revisá tu internet e intentá de nuevo.";
@@ -187,6 +187,7 @@
     https: function (v) { return /^https:\/\/[^\s.]+\.[^\s]{2,}$/.test(v.trim()) || "La URL debe empezar con https://"; },
     positive: function (v) { return v === "" || (Number(v.replace(",", ".")) > 0) || "Ingresá un monto mayor a cero."; },
     integer: function (v) { return v === "" || /^\d+$/.test(v) || "Usá solo números enteros."; },
+    apppass: function (v) { return /^[a-zA-Z]{16}$/.test(v.replace(/\s+/g, "")) || "Son 16 letras, sin números."; },
     account: function (v) { return /^\d{6,20}$/.test(v.replace(/[\s-]/g, "")) || "Entre 6 y 20 dígitos."; },
     slug: function (v) { return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || "Solo minúsculas, números y guiones."; },
     ipv4: function (v) { return /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(v.trim()) || "Ingresá una IPv4 válida."; },
@@ -600,6 +601,10 @@
     });
     $("[data-add-account]").addEventListener("click", openAccountForm);
   };
+  function credChip(c, needsKey) {
+    if (!c) return needsKey ? '<span class="status st-review">Falta la clave</span>' : '<span class="status st-review">Falta la contraseña</span>';
+    return c.status === "verified" ? '<span class="status st-ok">Verificado</span>' : '<span class="status st-review" title="' + esc(c.detail) + '">Por verificar</span>';
+  }
   function renderAccounts() {
     const c = D.channels;
     $("[data-accounts]").innerHTML =
@@ -608,9 +613,9 @@
           '<div class="a-end"><span class="status st-ok">Activa</span><button class="btn-text danger" type="button" data-remove-acct="' + a.id + '">Quitar</button></div></li>';
       }).join("") : '<li><span class="acct-icon">' + ICON.bank + '</span><div><div class="a-title">Cuenta bancaria</div><div class="a-sub">Agregá la cuenta donde querés recibir las transferencias.</div></div></li>') +
       '<li><span class="acct-icon mail">' + ICON.mail + '</span><div><div class="a-title">Correo de avisos bancarios</div><div class="a-sub">' + (c.mailbox.address ? esc(c.mailbox.address) : "Sin correo configurado") + "</div></div>" +
-      '<div class="a-end">' + (c.mailbox.address ? '<span class="status st-ok">Configurado</span>' : "") + '<button class="btn-text" type="button" data-edit-mailbox>' + (c.mailbox.address ? "Cambiar" : "Configurar") + "</button></div></li>" +
+      '<div class="a-end">' + (c.mailbox.address ? credChip(D.credentials.gmail) : "") + '<button class="btn-text" type="button" data-edit-mailbox>' + (c.mailbox.address ? "Cambiar" : "Configurar") + "</button></div></li>" +
       '<li><span class="acct-icon binance">' + ICON.binance + '</span><div><div class="a-title">Binance Pay</div><div class="a-sub">' + (c.binance ? "Pay ID " + esc(c.binance.payId) + (c.binance.nickname ? " · " + esc(c.binance.nickname) : "") : "Sin Pay ID configurado") + "</div></div>" +
-      '<div class="a-end">' + (c.binance ? '<span class="status st-ok">Configurado</span>' : "") + '<button class="btn-text" type="button" data-edit-binance>' + (c.binance ? "Cambiar" : "Configurar") + "</button>" + (c.binance ? '<button class="btn-text danger" type="button" data-remove-binance>Quitar</button>' : "") + "</div></li>";
+      '<div class="a-end">' + (c.binance ? credChip(D.credentials.binance, true) : "") + '<button class="btn-text" type="button" data-edit-binance>' + (c.binance ? "Cambiar" : "Configurar") + "</button>" + (c.binance ? '<button class="btn-text danger" type="button" data-remove-binance>Quitar</button>' : "") + "</div></li>";
     $$("[data-remove-acct]").forEach(function (b) {
       b.addEventListener("click", function () {
         const acc = c.bank.find(function (a) { return a.id === b.dataset.removeAcct; });
@@ -625,8 +630,8 @@
     const rb = $("[data-remove-binance]");
     if (rb) rb.addEventListener("click", function () {
       confirmAction("Quitar Binance Pay", "Tus órdenes nuevas dejarán de ofrecer Binance Pay como método.", "Quitar", async function () {
-        const r = await attempt(function () { return window.PN_API.removeBinance(); }, "Binance Pay quitado");
-        if (r.ok) { c.binance = null; renderAccounts(); }
+        const r = await attempt(async function () { await window.PN_API.removeBinance(); if (D.credentials.binance) await window.PN_API.removeCredential("binance"); }, "Binance Pay quitado");
+        if (r.ok) { c.binance = null; delete D.credentials.binance; renderAccounts(); }
       });
     });
   }
@@ -634,13 +639,16 @@
     openDrawer("Correo de avisos bancarios",
       '<form novalidate data-mb-form><div class="form-grid">' +
       field({ name: "address", label: "Correo que recibe los avisos del banco", type: "email", full: true, rules: "required email", value: D.channels.mailbox.address, hint: "Es la casilla donde tu banco te notifica cada transferencia recibida." }) +
+      field({ name: "password", label: "Contraseña de aplicación de Google", type: "password", full: true, rules: D.credentials.gmail ? "" : "required apppass", attrs: ' autocomplete="new-password" spellcheck="false" placeholder="xxxx xxxx xxxx xxxx"', hint: D.credentials.gmail ? "Dejalo vacío para conservar la actual." : "16 letras que genera Google en myaccount.google.com/apppasswords. Se guarda cifrada." }) +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         bindForm($("[data-mb-form]", body), async function (fd, form) {
-          const address = fd.get("address").trim();
-          const r = await submitting(form, function () { return window.PN_API.mailbox(address); }, "Correo guardado");
-          if (r.ok) { D.channels.mailbox.address = address; closeDrawer(); renderAccounts(); }
+          const address = fd.get("address").trim().toLowerCase(), pw = fd.get("password");
+          const cred = D.credentials.gmail;
+          if (!pw && (!cred || cred.hint !== address)) { toast("Ingresá la contraseña de aplicación de esa cuenta.", true); return; }
+          const r = pw || !cred ? await submitting(form, function () { return window.PN_API.saveCredential("gmail", { address: address, password: pw }); }, "Correo conectado") : { ok: true, value: cred };
+          if (r.ok) { D.credentials.gmail = r.value; D.channels.mailbox.address = address; closeDrawer(); renderAccounts(); }
         });
       });
   }
@@ -650,11 +658,18 @@
       '<form novalidate data-bn-form><div class="form-grid">' +
       field({ name: "payId", label: "Pay ID", full: true, rules: "required payid", value: b ? b.payId : "", attrs: ' inputmode="numeric" autocomplete="off"', hint: "Lo encontrás en Binance, en Pay, dentro de tu perfil." }) +
       field({ name: "nickname", label: "Nombre visible", full: true, value: b ? b.nickname : "", hint: "Opcional" }) +
+      field({ name: "apiKey", label: "API key", full: true, rules: D.credentials.binance ? "" : "required", attrs: ' autocomplete="off" spellcheck="false"', hint: D.credentials.binance ? "Ya guardada (" + esc(D.credentials.binance.hint) + "). Vacío para conservarla." : "Clave de solo lectura: habilitá únicamente «Enable Reading»." }) +
+      field({ name: "apiSecret", label: "API secret", type: "password", full: true, rules: D.credentials.binance ? "" : "required", attrs: ' autocomplete="new-password" spellcheck="false"', hint: D.credentials.binance ? "Vacío para conservar el actual." : "Se guarda cifrado y no se vuelve a mostrar." }) +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>',
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         bindForm($("[data-bn-form]", body), async function (fd, form) {
-          const r = await submitting(form, function () { return window.PN_API.binance(fd.get("payId").trim(), fd.get("nickname").trim()); }, "Binance Pay guardado");
+          const k = fd.get("apiKey").trim(), sec = fd.get("apiSecret").trim();
+          const r = await submitting(form, async function () {
+            const acct = await window.PN_API.binance(fd.get("payId").trim(), fd.get("nickname").trim());
+            if (k || sec) D.credentials.binance = await window.PN_API.saveCredential("binance", { apiKey: k, apiSecret: sec });
+            return acct;
+          }, "Binance Pay guardado");
           if (r.ok) { D.channels.binance = r.value; closeDrawer(); renderAccounts(); }
         });
       });
@@ -1313,6 +1328,12 @@
   function acctPill(s) { return '<span class="status ' + ACCT[s][1] + '">' + ACCT[s][0] + "</span>"; }
   const ID_KINDS = [["account_last4", "Últimos 4 dígitos de la cuenta"], ["account_full", "Cuenta completa"], ["phone_last4", "Últimos 4 dígitos del teléfono"]];
 
+  function credLine(m) {
+    const by = {};
+    (m.credentials || []).forEach(function (c) { by[c.kind] = c.status; });
+    const t = function (label, st) { return label + ": " + (st === "verified" ? "verificada" : st === "pending" ? "por verificar" : "falta"); };
+    return (m.acceptsTransfer ? t("Gmail", by.gmail) : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? t("Binance", by.binance) : "");
+  }
   views.admComercios = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Comercios</h1><p>Validá las conexiones con cada comercio antes de activar sus cobros.</p></div></div>' +
       '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Por revisar</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="suspended">Suspendidos</option></select></div></div>' +
@@ -1328,7 +1349,7 @@
           m.accountStatus === "suspended" ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">Reactivar</button>' : "";
         return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
-          '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "</div></td>" +
+          '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "<small>" + credLine(m) + "</small></div></td>" +
           '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctPill(m.accountStatus) + '</td><td class="r" data-m="end">' + act + "</td></tr>";
       }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Sin comercios</strong><p>No hay comercios con ese estado.</p></div></td></tr>';
       $$("[data-set]").forEach(function (b) {

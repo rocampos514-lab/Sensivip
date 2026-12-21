@@ -58,3 +58,6 @@
   .summary dl { grid-template-columns: 1fr; gap: 2px; }
   .summary dt { margin-top: 10px; }
 }
+
+.steps-help { list-style: decimal; margin: 8px 0 14px; padding-left: 20px; display: grid; gap: 6px; font-size: 14.5px; color: var(--ink-2); }
+.steps-help strong { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
