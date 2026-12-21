@@ -133,7 +133,7 @@
       db.from("bank_entities").select("*").order("sort").order("name"),
       db.from("merchant_credentials").select("kind, hint, status, status_detail, checked_at").eq("merchant_id", mid)
     ]);
-    res.forEach(function (r) { fail(r.error); });
+    res.slice(0, 10).forEach(function (r) { fail(r.error); });
     const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
     const orders = res[4].data.map(mapOrder);
     const key = res[5].data[0] || null, hook = res[6].data, deliveries = res[7].data;
@@ -163,7 +163,7 @@
       },
       plans: plans,
       entities: entities,
-      credentials: credMap(res[10].data),
+      credentials: credMap(res[10].error ? [] : res[10].data),
       products: products.map(function (p) { return mapProduct(p, soldBy[p.id]); }),
       orders: orders,
       daily: buildDaily(orders, today),
