@@ -298,9 +298,16 @@
 
     /* Administración */
     async adminMerchants() {
-      const rows = await ok(db.from("merchants").select("*, profiles:owner_id(full_name, notif_email, phone), bank_accounts(holder, number), binance_accounts(pay_id), merchant_credentials(kind, status)").order("created_at", { ascending: false }));
-      return rows.map(function (m) {
-        return Object.assign(mapMerchant(m), { ownerName: m.profiles ? m.profiles.full_name : "", ownerEmail: m.profiles ? m.profiles.notif_email : "", ownerPhone: m.profiles ? m.profiles.phone : "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
+      const res = await Promise.all([
+        db.from("merchants").select("*, bank_accounts(holder, number), binance_accounts(pay_id), merchant_credentials(kind, status)").order("created_at", { ascending: false }),
+        db.from("profiles").select("id, full_name, notif_email, phone")
+      ]);
+      fail(res[0].error); fail(res[1].error);
+      const owners = {};
+      res[1].data.forEach(function (p) { owners[p.id] = p; });
+      return res[0].data.map(function (m) {
+        const o = owners[m.owner_id] || {};
+        return Object.assign(mapMerchant(m), { ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
       });
     },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
