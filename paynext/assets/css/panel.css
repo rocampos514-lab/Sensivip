@@ -575,3 +575,4 @@ svg { flex: none; }
 .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 .checklist .ok { color: var(--ok, #1F7A4D); }
 .checklist .no { color: var(--bad, #C2331F); }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }

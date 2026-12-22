@@ -249,3 +249,13 @@
 .co.is-loading .co-summary > * { visibility: hidden; }
 
 .co-check.bad { background: var(--bad, #D92D20); box-shadow: 0 0 0 10px var(--bad-tint, #FDECEA); }
+
+.co-methods { display: grid; gap: 12px; margin-top: 22px; }
+.co-method { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.co-method strong { display: block; font-size: 15.5px; font-weight: 600; }
+.co-method small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-3); }
+.co-method:disabled { opacity: .6; cursor: default; }
+@media (hover: hover) { .co-method:hover { border-color: var(--blue); } }
+.co-m-ic { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--paper); display: grid; place-items: center; overflow: hidden; }
+.co-m-ic img { width: 100%; height: 100%; object-fit: cover; }
+.co-m-ic svg { width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

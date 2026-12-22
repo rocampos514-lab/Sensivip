@@ -769,12 +769,17 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>Links de pago</h1><p>Compartilos por WhatsApp, redes o correo. Cada pago crea una orden y se verifica solo.</p></div>' +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-toggle-create aria-expanded="' + open + '">' + ICON.plus + "Crear link</button></div></div>" +
-      '<section class="sheet" data-create' + (open ? "" : " hidden") + '><div class="link-create"><form novalidate data-link-form data-group="methods">' +
+      '<section class="sheet" data-create' + (open ? "" : " hidden") + '><div class="link-create"><form novalidate data-link-form>' +
       '<div class="form-grid">' +
       field({ name: "title", label: "Concepto", rules: "required", full: true, placeholder: "Ej.: Parlante Ñandutí · color arena" }) +
       '<div class="field"><span class="label">Monto</span><div class="seg" role="group" aria-label="Tipo de monto"><button type="button" data-amount-mode="fixed" aria-pressed="true">Fijo</button><button type="button" data-amount-mode="open" aria-pressed="false">Lo define el cliente</button></div></div>' +
       '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (D.merchant.defaultCurrency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (D.merchant.defaultCurrency === "USD" ? " selected" : "") + '>US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
-      '<div class="field full"><span class="label">Métodos aceptados</span><div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:2px"><label class="check"><input type="checkbox" name="methods" value="transfer" checked><span>Transferencia bancaria</span></label><label class="check"><input type="checkbox" name="methods" value="binance" checked><span>Binance Pay</span></label></div><span class="err" role="alert">Elegí al menos un método.</span></div>' +
+      '<div class="field full"><span class="label">Cobrar con</span><div class="seg" role="group" aria-label="Método de pago">' +
+      '<button type="button" data-pay-mode="transfer" aria-pressed="true"' + (D.merchant.acceptsTransfer ? "" : " disabled") + '>Transferencia</button>' +
+      '<button type="button" data-pay-mode="binance" aria-pressed="false"' + (D.merchant.acceptsBinance ? "" : " disabled") + '>Binance Pay</button>' +
+      '<button type="button" data-pay-mode="choice" aria-pressed="false"' + (D.merchant.acceptsTransfer && D.merchant.acceptsBinance ? "" : " disabled") + '>El cliente elige</button></div>' +
+      '<p class="hint" data-pay-hint style="margin:6px 0 0;font-size:12.5px;color:var(--ink-3)"></p></div>' +
+      '<div class="field" data-usd-field hidden><label for="f-lusd">Importe en US$ (Binance Pay)</label><div class="input-group"><span class="addon">US$</span><input class="input" id="f-lusd" name="amountUsd" inputmode="decimal" placeholder="0,00"></div><span class="err" role="alert"></span></div>' +
       field({ name: "slug", label: "Dirección del link", rules: "required slug", full: true, addon: esc(D.payBase), attrs: ' autocomplete="off"' }) +
       field({ name: "limit", label: "Límite de pagos", rules: "integer", hint: "Opcional", attrs: ' inputmode="numeric"' }) +
       field({ name: "expires", label: "Vence el", type: "date", hint: "Opcional", attrs: ' min="' + NOWL.toISOString().slice(0, 10) + '"' }) +
@@ -786,10 +791,27 @@
 
     drawLinks();
     const form = $("[data-link-form]"), createBox = $("[data-create]"), toggle = $("[data-toggle-create]");
-    let mode = "fixed", slugTouched = false;
+    let mode = "fixed", slugTouched = false, pay = D.merchant.acceptsTransfer ? "transfer" : "binance";
+    const HINTS = { transfer: "El cliente transfiere en guaraníes a tu cuenta de Solar Banco.", binance: "El cliente paga en dólares (USDT) a tu Pay ID.", choice: "El cliente elige cómo pagar. Cargá el importe en las dos monedas." };
+    const applyPay = function () {
+      $$("[data-pay-mode]").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.payMode === pay); });
+      $("[data-pay-hint]").textContent = HINTS[pay];
+      const cur = form.elements.currency;
+      cur.value = pay === "binance" ? "USD" : "PYG";
+      cur.disabled = true;
+      const usd = $("[data-usd-field]");
+      usd.hidden = pay !== "choice";
+      form.elements.amountUsd.dataset.rules = pay === "choice" ? "required positive" : "";
+      if (pay !== "choice") { form.elements.amountUsd.value = ""; usd.classList.remove("is-invalid"); }
+      const openBtn = $('[data-amount-mode="open"]');
+      openBtn.disabled = pay === "choice";
+      if (pay === "choice" && mode === "open") $('[data-amount-mode="fixed"]').click();
+      preview();
+    };
     const setOpen = function (v) { createBox.hidden = !v; toggle.setAttribute("aria-expanded", v); if (v) form.elements.title.focus(); };
     toggle.addEventListener("click", function () { setOpen(createBox.hidden); });
-    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); setOpen(false); history.replaceState(null, "", "#/links"); });
+    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); applyPay(); setOpen(false); history.replaceState(null, "", "#/links"); });
+    $$("[data-pay-mode]").forEach(function (b) { b.addEventListener("click", function () { pay = b.dataset.payMode; applyPay(); }); });
     $$("[data-amount-mode]").forEach(function (b) {
       b.addEventListener("click", function () {
         mode = b.dataset.amountMode;
@@ -810,11 +832,12 @@
       $("[data-pv-title]").textContent = form.elements.title.value.trim() || "Concepto del pago";
       const cur = form.elements.currency.value;
       const raw = Number(String(form.elements.amount.value).replace(/\./g, "").replace(",", "."));
-      $("[data-pv-amount]").textContent = mode === "open" ? "Monto a elección" : money(raw > 0 ? raw : 0, cur);
-      const ms = $$('input[name="methods"]:checked', form).map(function (i) { return i.value; });
+      const usd = Number(String(form.elements.amountUsd.value).replace(",", "."));
+      $("[data-pv-amount]").textContent = mode === "open" ? "Monto a elección" : pay === "choice" ? money(raw > 0 ? raw : 0, "PYG") + " · " + money(usd > 0 ? usd : 0, "USD") : money(raw > 0 ? raw : 0, cur);
+      const ms = pay === "choice" ? ["transfer", "binance"] : [pay];
       $("[data-pv-methods]").innerHTML = ms.map(function (m) { return "<div>" + methodTag(m) + "</div>"; }).join("") || '<div class="muted">Elegí un método</div>';
     }
-    preview();
+    applyPay();
     const dupSlug = function () {
       const f = form.elements.slug.closest(".field");
       f.classList.add("is-invalid"); f.querySelector(".err").textContent = "Ya tenés un link con esa dirección.";
@@ -826,13 +849,14 @@
       const link = {
         title: fd.get("title").trim(), slug: slug,
         amount: mode === "open" ? null : Number(String(fd.get("amount")).replace(/\./g, "").replace(",", ".")),
-        currency: fd.get("currency"), methods: fd.getAll("methods"),
+        amountUsd: pay === "choice" ? Number(String(fd.get("amountUsd")).replace(",", ".")) : null, choice: pay === "choice",
+        currency: pay === "binance" ? "USD" : "PYG", methods: pay === "choice" ? ["transfer", "binance"] : [pay],
         limit: fd.get("limit") ? Number(fd.get("limit")) : null, expires: fd.get("expires") || null
       };
       const r = await submitting(form, function () { return window.PN_API.addLink(link); }, null, { "23505": "Ya tenés un link con esa dirección." });
       if (!r.ok) return;
       D.links.unshift(r.value);
-      form.reset(); slugTouched = false; setOpen(false); history.replaceState(null, "", "#/links");
+      form.reset(); slugTouched = false; applyPay(); setOpen(false); history.replaceState(null, "", "#/links");
       drawLinks(); copy(D.linkUrl(slug), "Link creado y");
     });
   };
@@ -844,7 +868,7 @@
       const usage = l.limit ? '<div class="usage"><span class="num">' + l.uses + " / " + l.limit + '</span><span class="usage-bar"><span style="width:' + Math.min(100, l.uses / l.limit * 100) + '%"></span></span></div>' : '<span class="num">' + l.uses + "</span>";
       return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong><span class="link-url">' + esc(url) +
         '<button class="copy-btn" type="button" data-copy="' + esc(D.linkUrl(l.slug)) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
-        '<td class="amount">' + (l.amount == null ? '<span class="muted" style="font-weight:400">A elección</span>' : moneyHTML(l.amount, l.currency)) + "</td>" +
+        '<td class="amount">' + (l.amount == null ? '<span class="muted" style="font-weight:400">A elección</span>' : l.choice ? moneyHTML(l.amount, "PYG") + '<br><span class="muted" style="font-weight:400;font-size:12.5px">' + money(l.amountUsd, "USD") + "</span>" : moneyHTML(l.amount, l.currency)) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
         '<td data-m="end">' + usage + '</td><td data-m="hide">' + (l.expires ? (expired ? '<span class="status st-off">Venció ' + dateShort(l.expires) + "</span>" : dateLong(l.expires)) : '<span class="muted">Sin vencimiento</span>') + "</td>" +
         '<td data-m="end">' + (full ? '<span class="status st-off">Completo</span>' : '<label class="switch"><input type="checkbox" data-toggle-link="' + l.id + '"' + (l.active && !expired ? " checked" : "") + (expired ? " disabled" : "") + ' aria-label="Link activo"><span></span></label>') + '</td><td data-m="end"><button class="btn-text danger" type="button" data-del-link="' + l.id + '">Eliminar</button></td></tr>';

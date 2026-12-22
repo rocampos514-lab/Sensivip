@@ -82,7 +82,7 @@
     return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0 };
   }
   function mapLink(l, uses) {
-    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
+    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
   }
   function credMap(rows) {
     const o = {};
@@ -248,7 +248,7 @@
     },
     async toggleProduct(id, active) { await ok(db.from("products").update({ active: active }).eq("id", id)); },
     async addLink(l) {
-      const r = await ok(db.from("payment_links").insert({ merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires }).select().single());
+      const r = await ok(db.from("payment_links").insert({ merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, amount_usd: l.amountUsd || null, choice: !!l.choice, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires }).select().single());
       return mapLink(r, 0);
     },
     async deleteLink(id) { await ok(db.from("payment_links").delete().eq("id", id)); },

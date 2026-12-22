@@ -40,7 +40,7 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
     .eq("slug", merchantSlug).maybeSingle();
   if (!m || m.status !== "active" || m.account_status !== "active") throw new Fail("link_not_found", 404);
   const { data: l } = await db.from("payment_links")
-    .select("id, title, amount, currency, methods, usage_limit, expires_on, active")
+    .select("id, title, amount, amount_usd, choice, currency, methods, usage_limit, expires_on, active")
     .eq("merchant_id", m.id).eq("slug", linkSlug).maybeSingle();
   const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   if (!l || !l.active || (l.expires_on && l.expires_on < today)) throw new Fail("link_not_found", 404);
@@ -52,8 +52,8 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
   const { count: solar } = await db.from("bank_accounts").select("id", { count: "exact", head: true })
     .eq("merchant_id", m.id).eq("bank", "Solar Banco").eq("active", true);
   const methods: string[] = [];
-  if (m.accepts_transfer && l.currency === "PYG" && l.methods.includes("transfer") && (solar ?? 0) > 0) methods.push("transfer");
-  if (m.accepts_binance && l.currency === "USD" && l.methods.includes("binance")) {
+  if (m.accepts_transfer && (l.choice || l.currency === "PYG") && l.methods.includes("transfer") && (solar ?? 0) > 0) methods.push("transfer");
+  if (m.accepts_binance && (l.choice || l.currency === "USD") && l.methods.includes("binance")) {
     const { data: bn } = await db.from("binance_accounts").select("id").eq("merchant_id", m.id).maybeSingle();
     const { data: cred } = await db.from("merchant_credentials").select("status").eq("merchant_id", m.id).eq("kind", "binance").maybeSingle();
     if (bn && cred && cred.status !== "failed") methods.push("binance");
@@ -127,7 +127,7 @@ async function handle(body: Record<string, unknown>) {
       return {
         icons,
         merchant: { name: m.trade_name, logo: publicUrl("logos", m.logo_path) },
-        link: { title: l.title, amount: l.amount, currency: l.currency },
+        link: { title: l.title, amount: l.amount, currency: l.currency, choice: !!l.choice, amount_usd: l.amount_usd },
         methods, expiry_min: m.order_expiry_min,
       };
     }
@@ -137,10 +137,11 @@ async function handle(body: Record<string, unknown>) {
       if ((method !== "transfer" && method !== "binance") || !methods.includes(method as string)) throw new Fail("method_unavailable");
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email)) throw new Fail("invalid_email");
-      let amount = l.amount as number | null;
+      const cur = l.choice ? (method === "binance" ? "USD" : "PYG") : l.currency;
+      let amount = (l.choice && method === "binance" ? l.amount_usd : l.amount) as number | null;
       if (amount == null) {
         amount = Number(body.amount);
-        if (l.currency === "USD") {
+        if (cur === "USD") {
           if (!Number.isFinite(amount) || amount < 1 || amount > 100_000 || Math.round(amount * 100) !== amount * 100) throw new Fail("invalid_amount");
         } else if (!Number.isFinite(amount) || amount < 1000 || amount > 500_000_000 || !Number.isInteger(amount)) throw new Fail("invalid_amount");
       }
@@ -149,7 +150,7 @@ async function handle(body: Record<string, unknown>) {
       const { count } = await db.from("orders").select("id", { count: "exact", head: true }).eq("merchant_id", m.id).eq("status", "pending").gte("created_at", since);
       if ((count ?? 0) >= 100) throw new Fail("too_many_requests", 429);
       const { data, error } = await db.rpc("engine_create_order", {
-        p_merchant: m.id, p_method: method, p_amount: amount, p_currency: l.currency, p_link: l.id,
+        p_merchant: m.id, p_method: method, p_amount: amount, p_currency: cur, p_link: l.id,
         p_product_name: l.title, p_customer_email: email,
       });
       if (error) throw new Fail(/quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0] ?? "order_failed");

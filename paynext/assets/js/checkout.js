@@ -29,7 +29,7 @@
 
   const WAIT_MS = 45000;
   const SOLAR = "Solar Banco S.A.E.";
-  let METHOD = "transfer";
+  let METHOD = "transfer", METHODS = [], CHOICE = false;
   let ICONS = {};
   let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null, waitId = null;
   const state = { email: "", entity: null, picked: null, thumb: null, error: "" };
@@ -86,9 +86,11 @@
 
   /* ---------- Utilidades de pasos ---------- */
   const ORDER = { email: 0, method: 1, bank: 2, transfer: 2, binance: 2, verify: 3, done: 4 };
+  const ORDER_ONE = { email: 0, bank: 1, transfer: 1, binance: 1, verify: 2, done: 3 };
   function progress(step) {
-    const n = ORDER[step];
-    $$("[data-progress] li").forEach(function (li, i) {
+    const n = (CHOICE ? ORDER : ORDER_ONE)[step];
+    $$("[data-progress] li").forEach(function (li) { if (li.dataset.p === "method") li.hidden = !CHOICE; });
+    $$("[data-progress] li:not([hidden])").forEach(function (li, i) {
       li.classList.toggle("is-done", i < n);
       li.classList.toggle("is-on", i === n);
       if (i === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
@@ -169,6 +171,7 @@
           if (am) { amt.focus(); return; }
           state.email = input.value.trim();
           if (amt) state.amount = amt.value;
+          if (CHOICE) { steps.method(); return; }
           const btn = $("button[type=submit]", form); btn.disabled = true; btn.textContent = "Preparando tu pago…"; fail(root, "");
           const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email };
           if (amt) body.amount = LINK.currency === "USD" ? Number(amt.value.replace(",", ".").trim()) : Number(amt.value.replace(/\./g, ""));
@@ -182,7 +185,7 @@
 
   steps.bank = function () {
     render("bank",
-      back("email") + "<h1>¿Desde qué banco vas a transferir?</h1><p class=\"lede\">Elegí la entidad de la cuenta desde la que vas a enviar el dinero.</p>" +
+      back(CHOICE ? "method" : "email") + "<h1>¿Desde qué banco vas a transferir?</h1><p class=\"lede\">Elegí la entidad de la cuenta desde la que vas a enviar el dinero.</p>" +
       '<form novalidate data-form><div class="co-block" style="margin-top:22px"><div class="co-bank-search">' + ICON.search + '<label class="sr-only" for="bq">Buscar banco</label><input class="input" id="bq" type="search" placeholder="Buscar banco o billetera" autocomplete="off" data-bq></div>' +
       '<div class="co-banks" role="radiogroup" aria-label="Banco de origen" data-banks></div></div></form>',
       function (root) {
@@ -316,7 +319,7 @@
     const rows = [
       ["Subiendo comprobante", "Cifrado de punta a punta"],
       ["Leyendo comprobante", "Monto, titular y cuentas"],
-      ["Esperando el aviso del banco", money(total, "PYG") + " para " + $("[data-merchant-name]").textContent],
+      ["Esperando el aviso del banco", money(total, O.currency) + " para " + $("[data-merchant-name]").textContent],
       ["Confirmando con el comercio", "Orden " + O.number]
     ];
     render("verify",
@@ -380,7 +383,7 @@
   steps.binance = function () {
     const r = O.receiving || {};
     render("binance",
-      back("email") + "<h1>Pagá con Binance Pay</h1><p class=\"lede\">Enviá el monto exacto a este Pay ID y después ingresá el Order ID de la operación.</p>" +
+      back(CHOICE ? "method" : "email") + "<h1>Pagá con Binance Pay</h1><p class=\"lede\">Enviá el monto exacto a este Pay ID y después ingresá el Order ID de la operación.</p>" +
       '<div class="co-block"><div class="co-binance-id"><small>Pay ID</small><span class="pid">' + esc(r.pay_id || "") + "</span>" + (r.nickname ? "<small>" + esc(r.nickname) + "</small>" : "") + copyBtn(r.pay_id || "", "Pay ID") + "</div>" +
       '<dl class="co-pay-data"><div class="co-pd-row amount"><dt>Monto exacto</dt><dd>' + money(total, "USD") + " <small>en USDT</small></dd>" + copyBtn(total.toFixed(2), "Monto") + "</div></dl></div>" +
       '<ol class="co-howto"><li><span>En Binance entrá a <b>Pay</b> y elegí <b>Enviar</b>.</span></li><li><span>Ingresá el Pay ID y el monto exacto en <b>USDT</b>.</span></li><li><span>Al terminar, abrí el detalle de la operación y copiá el <b>Order ID</b>.</span></li></ol>' +
@@ -430,7 +433,7 @@
     clearInterval(timerId);
     render("cancelled",
       '<div class="co-done"><div class="co-check bad">' + ICON.cross + "</div><h1>No encontramos tu pago</h1>" +
-      '<p class="lede">No recibimos el aviso de Solar Banco por ' + money(total, "PYG") + ". Si ya transferiste, avisale a " + esc($("[data-merchant-name]").textContent) + " con tu comprobante.</p>" +
+      '<p class="lede">No recibimos el aviso de Solar Banco por ' + money(total, O.currency) + ". Si ya transferiste, avisale a " + esc($("[data-merchant-name]").textContent) + " con tu comprobante.</p>" +
       '<div class="co-actions"><button class="btn btn-primary" type="button" data-restart>Volver al inicio</button></div>' +
       '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + "</p></div>",
       function (root) {
@@ -444,6 +447,35 @@
       });
   };
 
+  function methodCell(m) {
+    const ic = ICONS[m], name = m === "binance" ? "Binance Pay" : "Transferencia bancaria";
+    return '<span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap">' + (ic ? '<img src="' + esc(ic) + '" alt="" width="18" height="18" style="border-radius:4px;flex:none">' : "") + name + "</span>";
+  }
+
+  steps.method = function () {
+    const cards = METHODS.map(function (m) {
+      const bn = m === "binance", ic = ICONS[bn ? "binance" : "transfer"];
+      const mark = ic ? '<span class="co-m-ic"><img src="' + esc(ic) + '" alt=""></span>' : '<span class="co-m-ic">' + (bn ? ICON.binance : ICON.bank) + "</span>";
+      const sub = bn ? "En USDT · " + money(LINK.amount_usd, "USD") : "Desde cualquier banco de Paraguay · " + money(LINK.amount, "PYG");
+      return '<button class="co-method" type="button" data-m="' + m + '">' + mark + "<span><strong>" + (bn ? "Binance Pay" : "Transferencia bancaria") + "</strong><small>" + sub + "</small></span></button>";
+    }).join("");
+    render("method", back("email") + "<h1>¿Cómo querés pagar?</h1><p class=\"lede\">Elegí cómo vas a enviar el pago.</p>" + '<div class="co-methods">' + cards + '</div><p class="co-err" data-err role="alert"></p>',
+      function (root) {
+        $$("[data-m]", root).forEach(function (b) {
+          b.addEventListener("click", function () {
+            const m = b.dataset.m, go = function () { if (METHOD === "binance") steps.binance(); else steps.bank(); };
+            METHOD = m;
+            if (orderToken && O && O.method === m) { go(); return; }
+            $$("[data-m]", root).forEach(function (x) { x.disabled = true; });
+            fail(root, "");
+            api({ action: "open", merchant: MSLUG, link: LSLUG, method: m, email: state.email }).then(function (r) {
+              orderToken = r.token; setOrder(r.order); go();
+            }, function (er) { $$("[data-m]", root).forEach(function (x) { x.disabled = false; }); fail(root, errText(er)); });
+          });
+        });
+      });
+  };
+
   steps.done = function () {
     clearInterval(timerId);
     const now = new Date();
@@ -451,14 +483,14 @@
     const rows = [
       ["Comercio", esc($("[data-merchant-name]").textContent)],
       ["Orden", esc(O.number)],
-      ["Método", METHOD === "binance" ? (ICONS.binance ? '<img src="' + esc(ICONS.binance) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Binance Pay" : (ICONS.transfer ? '<img src="' + esc(ICONS.transfer) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Transferencia bancaria"],
+      ["Método", methodCell(O.method === "binance" ? "binance" : "transfer")],
       METHOD === "binance" ? ["Referencia", esc(state.txid || "")] : ["Desde", esc(state.entity ? state.entity.name : "")],
       ["Fecha", when],
       ["Comprobante a", esc(state.email)]
     ];
     render("done",
       '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.</p>" +
-      '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, "PYG") + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
+      '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="co-ticket-foot"><img src="../../assets/img/logo-mark.svg" alt="" width="9" height="11">Verificado por paynext · Orden ' + esc(O.number) + "</div></article>" +
       '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p></div>');
@@ -468,7 +500,7 @@
     clearInterval(timerId);
     render("done",
       '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente y te avisa a " + esc(state.email) + ". No hace falta que vuelvas a pagar.</p>" +
-      '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, "PYG") + "</p></div>");
+      '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, O.currency) + "</p></div>");
   };
 
   function expired() {
@@ -505,9 +537,9 @@
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
-    LINK = r.link; ICONS = r.icons || {}; METHOD = r.methods[0]; setMerchant(r.merchant);
+    LINK = r.link; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
     $("[data-order-ref]").textContent = r.link.title;
-    if (r.link.amount != null) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
+    if (r.link.amount != null && !CHOICE) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();
   }, function (e) { fatal(errText(e)); });
 })();
