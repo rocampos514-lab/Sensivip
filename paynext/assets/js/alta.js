@@ -5,7 +5,7 @@
   const db = window.PN_DB, api = window.PN_API;
   const boot = document.querySelector("[data-boot]"), root = document.querySelector("[data-alta]");
   const view = document.querySelector("[data-view]"), stepsEl = document.querySelector("[data-steps]");
-  const LOGIN = "../../acceso/#ingresar", PANEL = "../";
+  const LOGIN = "../acceso/#ingresar", PANEL = "../";
   const $ = function (s, r) { return (r || document).querySelector(s); };
   const $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }

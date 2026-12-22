@@ -992,7 +992,7 @@
         return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(o.customer) + "</span><small>" + esc(o.email) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.product) + (o.qty > 1 ? ' <span class="muted">× ' + o.qty + "</span>" : "") + "</td>" +
-          '<td data-m="hide">' + methodTag(o.method) + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
+          '<td data-m="hide">' + methodTag(o.method) + (o.reference ? '<div class="muted" style="font-size:12.5px;margin-top:3px">' + (o.method === "binance" ? "Order ID " : "Op. ") + '<span class="code-pill">' + esc(o.reference) + "</span></div>" : "") + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
       }).join("") : (D.orders.length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p><a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a></div></td></tr>');
       $("[data-o-count]").textContent = list.length ? (orderPage * PER + 1) + "–" + Math.min(list.length, orderPage * PER + PER) + " de " + list.length + " órdenes" : "0 órdenes";
       $("[data-prev]").disabled = orderPage === 0;
@@ -1704,6 +1704,49 @@
     window.PN_API.adminMerchants().then(function (rows) { const n = rows.filter(function (m) { return m.accountStatus === "pending_review"; }).length; $("[data-review-count]").textContent = n || ""; }, function () {});
   }
   $("[data-logout]").addEventListener("click", function () { window.PN_API.signOut("local"); });
+
+  /* ---------- Campanita de avisos ---------- */
+  (function bell() {
+    const root = $("[data-bell]"), btn = $("[data-bell-btn]"), pop = $("[data-bell-pop]"), dot = $("[data-bell-n]");
+    let list = [], open = false;
+    const ROUTE = { payment_verified: "#/ordenes", payment_review: "#/ordenes", plan_status: "#/cuenta", account_approved: "#/dashboard", admin_new_merchant: "#/admComercios", admin_activation_request: "#/admComercios", admin_plan_paid: "#/admComercios", admin_plan_expiry: "#/admComercios" };
+    const ago = function (iso) {
+      const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+      if (m < 1) return "ahora";
+      if (m < 60) return "hace " + m + " min";
+      if (m < 1440) return "hace " + Math.round(m / 60) + " h";
+      return whenShort(iso);
+    };
+    const unread = function () { return list.filter(function (n) { return !n.read_at; }); };
+    const draw = function () {
+      const n = unread().length;
+      dot.hidden = !n; dot.textContent = n > 9 ? "9+" : String(n);
+      btn.setAttribute("aria-label", n ? "Notificaciones, " + n + " sin leer" : "Notificaciones");
+      if (!open) return;
+      pop.innerHTML = '<div class="bell-head"><strong>Notificaciones</strong>' + (n ? '<button class="btn-text" type="button" data-bell-all>Marcar como leídas</button>' : "") + "</div>" +
+        (list.length ? '<ul class="bell-list">' + list.map(function (x) {
+          const lines = String(x.body).split("\n");
+          return '<li><button type="button" class="bell-item' + (x.read_at ? "" : " is-new") + '" data-n="' + x.id + '" data-k="' + esc(x.kind) + '"><strong>' + esc(lines[0]) + "</strong>" + (lines[1] ? "<span>" + esc(lines.slice(1).join(" · ")) + "</span>" : "") + "<small>" + ago(x.created_at) + "</small></button></li>";
+        }).join("") + "</ul>" : '<p class="bell-empty">Todavía no tenés notificaciones.</p>');
+      const all = $("[data-bell-all]", pop);
+      if (all) all.addEventListener("click", function () { mark(null); });
+      $$("[data-n]", pop).forEach(function (b) {
+        b.addEventListener("click", function () { mark([Number(b.dataset.n)]); setOpen(false); if (ROUTE[b.dataset.k]) location.hash = ROUTE[b.dataset.k]; });
+      });
+    };
+    const mark = function (ids) {
+      list.forEach(function (x) { if (!x.read_at && (!ids || ids.indexOf(x.id) >= 0)) x.read_at = new Date().toISOString(); });
+      draw();
+      window.PN_API.markNotificationsRead(ids).catch(function () { /* se reintenta al abrir */ });
+    };
+    const setOpen = function (v) { open = v; pop.hidden = !v; btn.setAttribute("aria-expanded", v); draw(); };
+    const load = function () { return window.PN_API.notifications().then(function (r) { list = r; root.hidden = false; draw(); }, function () { /* sin campanita hasta que exista la tabla */ }); };
+    btn.addEventListener("click", function () { setOpen(!open); });
+    document.addEventListener("click", function (e) { if (open && !root.contains(e.target)) setOpen(false); });
+    document.addEventListener("keydown", function (e) { if (open && e.key === "Escape") { setOpen(false); btn.focus(); } });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+    load(); setInterval(function () { if (!document.hidden) load(); }, 30000);
+  })();
   bindText();
   updateBadges();
   route();

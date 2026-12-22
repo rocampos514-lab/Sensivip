@@ -3,7 +3,7 @@
   "use strict";
   const boot = document.querySelector("[data-boot]");
   const app = document.querySelector("[data-app]");
-  const LOGIN = "../acceso/#ingresar";
+  const LOGIN = "acceso/#ingresar";
 
   function showError(msg) {
     boot.innerHTML = '<div class="boot-error"><h1>No pudimos cargar tu cuenta</h1><p>' + msg + '</p><button class="btn btn-primary" type="button" data-retry>Reintentar</button></div>';

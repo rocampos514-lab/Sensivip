@@ -160,7 +160,7 @@
         return location.origin + "/paynext/panel/checkout/?m=" + merchantRow.slug + "&l=" + slug;
       },
       merchant: mapMerchant(merchantRow),
-      user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone, role: "Titular", isAdmin: !!profile.is_admin, provider: (user.app_metadata && user.app_metadata.provider) || "email" },
+      user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone || merchantRow.phone || "", role: "Titular", isAdmin: !!profile.is_admin, provider: (user.app_metadata && user.app_metadata.provider) || "email" },
       channels: {
         bank: bank.map(function (a) { return { id: a.id, bank: a.bank, holder: a.holder, number: a.number, document: a.document || "", currency: a.currency, type: a.account_type, status: a.active ? "active" : "off" }; }),
         mailbox: { address: merchantRow.mailbox_address || "" },
@@ -330,6 +330,10 @@
       const row = {};
       Object.keys(patch).forEach(function (k) { row[map[k]] = patch[k]; });
       await ok(db.from("merchants").update(row).eq("id", mid()));
+      if (patch.phone) {
+        const uid = (await db.auth.getUser()).data.user.id;
+        await db.from("profiles").update({ phone: patch.phone }).eq("id", uid);
+      }
     },
     async uploadLogo(file) {
       const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -353,6 +357,12 @@
         return Object.assign(mapMerchant(m), { ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
       });
     },
+    async notifications() {
+      const r = await db.from("app_notifications").select("id, kind, body, created_at, read_at").order("created_at", { ascending: false }).limit(30);
+      if (r.error) throw r.error;
+      return r.data;
+    },
+    async markNotificationsRead(ids) { await db.rpc("mark_notifications_read", { p_ids: ids || null }); },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
     async savePlan(p) {
       const row = { name: p.name, price_pyg: p.price, price_usd: p.priceUsd || null, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };

@@ -58,7 +58,7 @@
       <p class="side-group" id="g-cuenta">Cuenta</p>
       <ul aria-labelledby="g-cuenta">
         <li><a href="#/cuenta" data-route="cuenta"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3.5 17.5a6.5 6.5 0 0113 0"/></svg>Mi cuenta</a></li>
-        <li><a href="#/configuracion" data-route="configuracion"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2v2.5M10 15.5V18M2 10h2.5M15.5 10H18M4.3 4.3l1.8 1.8M13.9 13.9l1.8 1.8M4.3 15.7l1.8-1.8M13.9 6.1l1.8-1.8"/></svg>Configuración</a></li>
+        <li><a href="#/configuracion" data-route="configuracion"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1.08-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1.08 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>Configuración</a></li>
       </ul>
     </nav>
 
@@ -84,6 +84,13 @@
       </form>
       <div class="topbar-actions">
         <a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Nuevo link de pago</a>
+        <div class="bell" data-bell hidden>
+          <button class="icon-btn" type="button" data-bell-btn aria-label="Notificaciones" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8a5 5 0 0110 0c0 4 1.5 5.5 1.5 5.5h-13S5 12 5 8zM8.2 16.5a2 2 0 003.6 0"/></svg>
+            <span class="bell-n" data-bell-n hidden></span>
+          </button>
+          <div class="bell-pop" data-bell-pop hidden></div>
+        </div>
         <a class="user-chip" href="#/cuenta" aria-label="Mi cuenta">
           <span class="user-avatar" data-bind="user.initials"></span>
         </a>
