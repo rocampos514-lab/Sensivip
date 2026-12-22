@@ -1147,7 +1147,7 @@
       '<ul class="params">' +
       '<li><div><code>amount</code><span class="req">requerido</span><span class="type">integer | decimal</span></div><span>Monto exacto. Guaraníes sin decimales, dólares con hasta dos.</span></li>' +
       '<li><div><code>currency</code><span class="req">requerido</span><span class="type">"PYG" | "USD"</span></div><span>Moneda de la orden.</span></li>' +
-      '<li><div><code>methods</code><span class="type">array</span></div><span>Opcional. El método lo define la moneda: guaraníes por <code>transfer</code> y dólares por <code>binance</code>.</span></li>' +
+      '<li><div><code>method</code><span class="type">"transfer" | "binance"</span></div><span>El medio que eligió tu cliente en tu tienda. El comprador entra directo a ese paso. <code>transfer</code> cobra en guaraníes y <code>binance</code> en dólares: enviá el monto en esa moneda. Si mandás <code>method</code>, podés omitir <code>currency</code>.</span></li>' +
       '<li><div><code>reference</code><span class="type">string</span></div><span>Tu identificador interno, por ejemplo el número de pedido.</span></li>' +
       '<li><div><code>customer</code><span class="type">object</span></div><span><code>name</code> y <code>email</code> del comprador. El nombre se compara con el titular de la transferencia.</span></li>' +
       '<li><div><code>return_url</code><span class="type">string</span></div><span>Dirección https de tu tienda. Al terminar o cancelar, el botón «Volver al comercio» lleva ahí con <code>order_id</code>, <code>status</code> y <code>reference</code> en la consulta. No la uses para confirmar el pago: confirmá con el webhook o con la consulta de la orden.</span></li>' +

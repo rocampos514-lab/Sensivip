@@ -60,13 +60,17 @@ function validReturnUrl(v: unknown): string | null {
 }
 
 async function createOrder(merchantId: string, body: Record<string, unknown>) {
-  const currency = body.currency;
+  const want = body.method;
+  if (want !== undefined && want !== "transfer" && want !== "binance") throw new ApiError(400, "invalid_request", "method debe ser transfer o binance.", "method");
+  // Si la tienda manda el método elegido por el comprador, la moneda se puede omitir.
+  const currency = body.currency ?? (want === "transfer" ? "PYG" : want === "binance" ? "USD" : undefined);
   if (currency !== "PYG" && currency !== "USD") throw new ApiError(400, "invalid_request", "currency debe ser PYG o USD.", "currency");
   const amount = typeof body.amount === "string" && /^\d+(\.\d{1,2})?$/.test(body.amount) ? Number(body.amount) : body.amount;
   if (typeof amount !== "number" || !Number.isFinite(amount)) throw new ApiError(400, "invalid_request", "amount debe ser un número.", "amount");
   if (currency === "PYG" && (!Number.isInteger(amount) || amount < 1000 || amount > 500_000_000)) throw new ApiError(400, "invalid_request", "En guaraníes el monto es entero, entre 1.000 y 500.000.000.", "amount");
   if (currency === "USD" && (amount < 1 || amount > 100_000 || Math.round(amount * 100) !== amount * 100)) throw new ApiError(400, "invalid_request", "En dólares el monto va de 1 a 100.000, con hasta dos decimales.", "amount");
   const method = currency === "PYG" ? "transfer" : "binance";
+  if (want !== undefined && want !== method) throw new ApiError(400, "invalid_request", want === "binance" ? "Binance Pay cobra en USD." : "La transferencia cobra en PYG.", "currency");
   if (body.methods !== undefined) {
     if (!Array.isArray(body.methods) || !body.methods.every((m) => m === "transfer" || m === "binance")) throw new ApiError(400, "invalid_request", "methods solo admite transfer y binance.", "methods");
     if (!body.methods.includes(method)) throw new ApiError(400, "invalid_request", `Con ${currency} el método es ${method}; no está en methods.`, "methods");
