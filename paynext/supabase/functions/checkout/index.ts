@@ -61,10 +61,50 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
   return { m, l, methods };
 }
 
+async function platformIcons() {
+  const { data: ic } = await db.from("platform_icons").select("key, icon_path");
+  const icons: Record<string, string | null> = {};
+  for (const r of ic ?? []) icons[r.key] = publicUrl("entity-icons", r.icon_path);
+  return icons;
+}
+
+/** Comercio de la plataforma (el que cobra los planes) y los métodos con que puede cobrar. */
+async function loadPlatform() {
+  const { data: p } = await db.from("merchants")
+    .select("id, trade_name, status, account_status, accepts_transfer, accepts_binance")
+    .eq("is_platform", true).maybeSingle();
+  if (!p || p.status !== "active" || p.account_status !== "active") throw new Fail("plans_unavailable", 503);
+  const methods: string[] = [];
+  const { count: solar } = await db.from("bank_accounts").select("id", { count: "exact", head: true })
+    .eq("merchant_id", p.id).eq("bank", "Solar Banco").eq("active", true);
+  if (p.accepts_transfer && (solar ?? 0) > 0) methods.push("transfer");
+  if (p.accepts_binance) {
+    const { data: bn } = await db.from("binance_accounts").select("id").eq("merchant_id", p.id).maybeSingle();
+    const { data: cred } = await db.from("merchant_credentials").select("status").eq("merchant_id", p.id).eq("kind", "binance").maybeSingle();
+    if (bn && cred && cred.status !== "failed") methods.push("binance");
+  }
+  return { p, methods };
+}
+
+/** Comercio del usuario que llama (sesión del panel). */
+async function callerMerchant(req: Request) {
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!jwt) throw new Fail("not_authenticated", 401);
+  const { data: u, error } = await db.auth.getUser(jwt);
+  if (error || !u?.user) throw new Fail("not_authenticated", 401);
+  const { data: m } = await db.from("merchants").select("id, trade_name, account_status, plan_id").eq("owner_id", u.user.id).maybeSingle();
+  if (!m) throw new Fail("merchant_not_found", 404);
+  return { m, email: u.user.email ?? "" };
+}
+
 async function view(token: string) {
   const { data, error } = await db.rpc("engine_order_view", { p_token: token });
   if (error || !data) throw new Fail("order_not_found", 404);
-  data.merchant.logo = publicUrl("logos", data.merchant.logo);
+  const { data: po } = await db.from("orders").select("plan_id").eq("public_token", token).maybeSingle();
+  data.plan = !!po?.plan_id;
+  data.icons = await platformIcons();
+  if (data.plan) data.merchant = { name: "Paynext", logo: null };
+  else data.merchant.logo = publicUrl("logos", data.merchant.logo);
   data.entities = (data.entities as Array<{ id: string; name: string; icon: string | null; kind: string }>)
     .map((e) => ({ ...e, icon: publicUrl("entity-icons", e.icon) }));
   return data;
@@ -117,7 +157,7 @@ async function readWithModel(apiKey: string, bytes: Uint8Array): Promise<string 
   } finally { clearTimeout(timer); }
 }
 
-async function handle(body: Record<string, unknown>) {
+async function handle(body: Record<string, unknown>, req: Request) {
   switch (body.action) {
     case "link": {
       const { m, l, methods } = await loadLink(body.merchant, body.link);
@@ -158,6 +198,36 @@ async function handle(body: Record<string, unknown>) {
     }
     case "view":
       return { order: await view(token(body)) };
+    case "plan_options": {
+      await callerMerchant(req);
+      const { methods } = await loadPlatform();
+      return { methods };
+    }
+    case "plan_open": {
+      const { m, email } = await callerMerchant(req);
+      if (!["pending_review", "paused", "active"].includes(m.account_status)) throw new Fail("account_not_ready", 403);
+      const method = body.method;
+      if (method !== "transfer" && method !== "binance") throw new Fail("method_unavailable");
+      if (typeof body.plan !== "string" || !/^[0-9a-f-]{36}$/.test(body.plan)) throw new Fail("plan_not_found", 404);
+      const { p, methods } = await loadPlatform();
+      if (!methods.includes(method)) throw new Fail("method_unavailable");
+      const { data: pl } = await db.from("plans").select("id, name, price_pyg, price_usd, active").eq("id", body.plan).maybeSingle();
+      if (!pl || !pl.active) throw new Fail("plan_not_found", 404);
+      const cur = method === "binance" ? "USD" : "PYG";
+      const amount = method === "binance" ? pl.price_usd : pl.price_pyg;
+      if (amount == null || Number(amount) <= 0) throw new Fail("method_unavailable");
+      // Si ya hay una orden vigente para este mismo plan y método, se sigue con esa.
+      const { data: open } = await db.from("orders").select("public_token").eq("payer_merchant_id", m.id).eq("plan_id", pl.id)
+        .eq("method", method).eq("status", "pending").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (open) return { token: open.public_token };
+      const { data, error } = await db.rpc("engine_create_order", {
+        p_merchant: p.id, p_method: method, p_amount: amount, p_currency: cur,
+        p_product_name: `Plan ${pl.name} · 1 mes`, p_customer_email: email, p_customer_name: m.trade_name ?? "",
+      });
+      if (error) throw new Fail("order_failed");
+      await db.from("orders").update({ plan_id: pl.id, payer_merchant_id: m.id }).eq("id", data.id);
+      return { token: data.token };
+    }
     case "receipt": {
       const t = token(body);
       if (typeof body.entity !== "string" || !/^[0-9a-f-]{36}$/.test(body.entity)) throw new Fail("invalid_entity");
@@ -231,7 +301,7 @@ Deno.serve(async (req) => {
     const body = JSON.parse(raw);
     if (body && body.action !== "receipt" && raw.length > 4000) throw new Fail("bad_request");
     if (!body || typeof body !== "object") throw new Fail("bad_request");
-    return new Response(JSON.stringify(await handle(body)), { status: 200, headers });
+    return new Response(JSON.stringify(await handle(body, req)), { status: 200, headers });
   } catch (e) {
     if (e instanceof Fail) return new Response(JSON.stringify({ error: e.code }), { status: e.status, headers });
     console.error("checkout", e instanceof Error ? e.message : "error");

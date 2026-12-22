@@ -64,7 +64,7 @@
       accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id,
       acceptsTransfer: m.accepts_transfer, acceptsBinance: m.accepts_binance, mailbox: m.mailbox_address || "",
       logoPath: m.logo_path, logoUrl: m.logo_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + m.logo_path : null,
-      activationRequestedAt: m.activation_requested_at
+      activationRequestedAt: m.activation_requested_at, planExpiresAt: m.plan_expires_at
     };
   }
   function mapOrder(o) {
@@ -89,7 +89,7 @@
     (rows || []).forEach(function (r) { o[r.kind] = { hint: r.hint, status: r.status, detail: r.status_detail, checkedAt: r.checked_at }; });
     return o;
   }
-  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
+  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, priceUsd: p.price_usd == null ? null : Number(p.price_usd), included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
   function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, iconPath: e.icon_path, iconUrl: e.icon_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/entity-icons/" + e.icon_path : null, active: e.active, sort: e.sort }; }
   function buildDaily(orders, today) {
     const map = {};
@@ -225,6 +225,25 @@
       }
       return { hint: r.data.hint, status: r.data.status, detail: r.data.detail || "" };
     },
+    /* Pago del plan: la función verifica la sesión y crea la orden contra el comercio de la plataforma */
+    async planCall(body) {
+      const sess = (await db.auth.getSession()).data.session;
+      if (!sess) throw new Error("Tu sesión venció. Ingresá de nuevo.");
+      let r;
+      try {
+        r = await fetch(window.PN_CONFIG.supabaseUrl + "/functions/v1/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", apikey: window.PN_CONFIG.supabaseKey, Authorization: "Bearer " + sess.access_token },
+          body: JSON.stringify(body)
+        });
+      } catch (x) { throw new Error("No pudimos conectarnos. Revisá tu conexión e intentá de nuevo."); }
+      const j = await r.json().catch(function () { return {}; });
+      if (!r.ok) {
+        const MSG = { plans_unavailable: "El pago de planes no está disponible en este momento. Escribinos y lo resolvemos.", method_unavailable: "Ese medio de pago no está disponible para este plan.", plan_not_found: "Ese plan ya no está disponible.", account_not_ready: "Terminá de cargar los datos de tu cuenta antes de pagar." };
+        const e = new Error(MSG[j.error] || "No pudimos preparar el pago. Intentá de nuevo."); e.userMessage = true; throw e;
+      }
+      return j;
+    },
     async removeCredential(kind) {
       const r = await db.functions.invoke("save-credential", { body: { kind: kind, action: "delete" } });
       if (r.error) throw new Error("No pudimos quitar la clave.");
@@ -336,7 +355,7 @@
     },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
     async savePlan(p) {
-      const row = { name: p.name, price_pyg: p.price, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };
+      const row = { name: p.name, price_pyg: p.price, price_usd: p.priceUsd || null, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };
       const q = p.id ? db.from("plans").update(row).eq("id", p.id) : db.from("plans").insert(row);
       return mapPlan(await ok(q.select().single()));
     },

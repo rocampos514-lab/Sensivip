@@ -4,7 +4,8 @@
 
   const CFG = window.PN_CONFIG;
   const params = new URLSearchParams(location.search);
-  const MSLUG = params.get("m"), LSLUG = params.get("l");
+  const MSLUG = params.get("m"), LSLUG = params.get("l"), TOKEN_Q = params.get("t");
+  let PLAN = false; // pago del plan de un comercio dentro de Paynext
   const stage = document.querySelector("[data-stage]");
   const $ = function (s, r) { return (r || document).querySelector(s); };
   const $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -89,7 +90,7 @@
   const ORDER_ONE = { email: 0, bank: 1, transfer: 1, binance: 1, verify: 2, done: 3 };
   function progress(step) {
     const n = (CHOICE ? ORDER : ORDER_ONE)[step];
-    $$("[data-progress] li").forEach(function (li) { if (li.dataset.p === "method") li.hidden = !CHOICE; });
+    $$("[data-progress] li").forEach(function (li) { if (li.dataset.p === "method") li.hidden = !CHOICE; if (li.dataset.p === "email") li.hidden = PLAN; });
     $$("[data-progress] li:not([hidden])").forEach(function (li, i) {
       li.classList.toggle("is-done", i < n);
       li.classList.toggle("is-on", i === n);
@@ -108,7 +109,7 @@
     if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
     if (window.scrollY > 120) window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  const back = function (to) { return '<button class="co-back" type="button" data-back="' + to + '">' + ICON.back + "Volver</button>"; };
+  const back = function (to) { if (PLAN) return ""; return '<button class="co-back" type="button" data-back="' + to + '">' + ICON.back + "Volver</button>"; };
   function setErr(field, msg) {
     field.classList.toggle("is-invalid", !!msg);
     const e = $(".err", field); if (e) e.textContent = msg || "";
@@ -486,14 +487,14 @@
       ["Método", methodCell(O.method === "binance" ? "binance" : "transfer")],
       METHOD === "binance" ? ["Referencia", esc(state.txid || "")] : ["Desde", esc(state.entity ? state.entity.name : "")],
       ["Fecha", when],
-      ["Comprobante a", esc(state.email)]
-    ];
+      state.email ? ["Comprobante a", esc(state.email)] : null
+    ].filter(Boolean);
     render("done",
-      '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.</p>" +
+      '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + (PLAN ? "Tu plan ya está activo. Podés volver al panel." : esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.") + "</p>" +
       '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="co-ticket-foot"><img src="../../assets/img/logo-mark.svg" alt="" width="9" height="11">Verificado por paynext · Orden ' + esc(O.number) + "</div></article>" +
-      '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p></div>');
+      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>");
   };
 
   steps.review = function () {
@@ -506,7 +507,7 @@
   function expired() {
     clearInterval(timerId);
     render("cancelled",
-      '<div class="co-done"><h1>La orden venció</h1><p class="lede">Pasó el tiempo para completar el pago y no recibimos tu transferencia. Si ya transferiste, no vuelvas a pagar: avisale al comercio con tu comprobante.</p></div>');
+      '<div class="co-done"><h1>La orden venció</h1><p class="lede">Pasó el tiempo para completar el pago y no recibimos tu transferencia. Si ya transferiste, no vuelvas a pagar: avisale al comercio con tu comprobante.</p>' + (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Volver al panel</a></div>' : "") + "</div>");
   }
 
   /* ---------- Volver al comercio ---------- */
@@ -534,6 +535,17 @@
   }
   $("[data-timer-wrap]").hidden = true;
   $("[data-total]").textContent = "";
+  if (TOKEN_Q) {
+    if (!/^[a-f0-9]{32,80}$/.test(TOKEN_Q)) { fatal(MSG.order_not_found); return; }
+    api({ action: "view", token: TOKEN_Q }).then(function (r) {
+      const o = r.order;
+      ICONS = o.icons || {}; PLAN = !!o.plan; METHOD = o.method === "binance" ? "binance" : "transfer"; METHODS = [METHOD]; CHOICE = false;
+      LINK = { title: o.product_name, currency: o.currency };
+      setMerchant(o.merchant); orderToken = TOKEN_Q; setOrder(o);
+      if (o.status === "pending") { if (METHOD === "binance") steps.binance(); else steps.bank(); } else route();
+    }, function (e) { fatal(errText(e)); });
+    return;
+  }
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }

@@ -1245,11 +1245,14 @@
     const TYPES = [
       ["payment_verified", "Pago verificado", "Cada vez que una orden se cierra como pagada."],
       ["payment_review", "Pago en revisión", "Cuando un pago no coincide del todo y necesita tu decisión."],
-      ["account_approved", "Cuenta activada", "Cuando se aprueba tu cuenta para empezar a cobrar."]
+      ["account_approved", "Cuenta activada", "Cuando se aprueba tu cuenta para empezar a cobrar."],
+      ["plan_status", "Tu plan", "Cuando se recibe el pago del plan, cuando está por vencer y cuando vence."]
     ];
     const ADMIN_TYPES = [
       ["admin_new_merchant", "Nuevo registro", "Cada vez que alguien crea una cuenta en Paynext."],
-      ["admin_activation_request", "Solicitud de activación", "Cuando un comercio carga sus credenciales, elige plan y espera tu validación."]
+      ["admin_activation_request", "Solicitud de activación", "Cuando un comercio carga sus credenciales, elige plan y espera tu validación."],
+      ["admin_plan_paid", "Plan pagado", "Cada vez que un comercio paga o renueva su plan."],
+      ["admin_plan_expiry", "Planes vencidos", "Cuando un comercio queda en pausa y cuando pasan 3 días sin renovar."]
     ];
     const bot = (window.PN_CONFIG && window.PN_CONFIG.telegramBot) || "";
     view.innerHTML = '<div class="page-head"><div><h1>Notificaciones</h1><p>Recibí los avisos de tu cuenta en un chat de Telegram.</p></div></div>' +
@@ -1293,6 +1296,11 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>Mi cuenta</h1></div></div>' +
       '<section class="sheet"><div class="profile-band"><span class="user-avatar">' + esc(u.initials) + '</span><div><h2 data-user-name>' + esc(u.name) + "</h2><p>" + esc(u.role) + " de " + esc(D.merchant.tradeName) + " · " + esc(u.email) + "</p></div></div></section>" +
+      (!u.isAdmin && D.merchant.planExpiresAt ? (function () {
+        const pl = D.plans.find(function (x) { return x.id === D.merchant.planId; }), d = new Date(D.merchant.planExpiresAt);
+        const when = d.toLocaleDateString("es-PY", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Asuncion" }) + ", " + d.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Asuncion" });
+        return '<section class="sheet"><div class="setting-rows"><div><div><h3>Plan ' + esc(pl ? pl.name : "") + '</h3><p>Activo hasta el ' + esc(when) + '. Al vencer, tu comercio queda en pausa hasta que renueves.</p></div><div class="control"><a class="btn btn-primary btn-sm" href="alta/?renovar=1">Renovar plan</a></div></div></div></section>';
+      })() : "") +
       '<div class="split even"><section class="sheet"><div class="sheet-head"><h2>Datos personales</h2></div><form novalidate data-profile-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "name", label: "Nombre y apellido", value: u.name, rules: "required", full: true }) +
       field({ name: "email", label: "Correo", type: "email", value: u.email, rules: "required email", full: true, hint: "Si lo cambiás, te enviamos un enlace para confirmarlo." }) +
@@ -1389,7 +1397,7 @@
   };
 
   /* ---------- Administración (solo administradores) ---------- */
-  const ACCT = { onboarding: ["En alta", "st-wait"], pending_review: ["Por revisar", "st-review"], active: ["Activo", "st-ok"], suspended: ["Suspendido", "st-off"] };
+  const ACCT = { onboarding: ["En alta", "st-wait"], pending_review: ["Por revisar", "st-review"], active: ["Activo", "st-ok"], paused: ["En pausa", "st-wait"], suspended: ["Suspendido", "st-off"] };
   function acctPill(s) { return '<span class="status ' + ACCT[s][1] + '">' + ACCT[s][0] + "</span>"; }
   const ID_KINDS = [["account_last4", "Últimos 4 dígitos de la cuenta"], ["account_first4", "Primeros 4 dígitos de la cuenta (sin ceros)"], ["account_full", "Cuenta completa"], ["phone_last4", "Últimos 4 dígitos del teléfono"]];
 
@@ -1401,7 +1409,7 @@
   }
   views.admComercios = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Comercios</h1><p>Validá las conexiones con cada comercio antes de activar sus cobros.</p></div></div>' +
-      '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Por revisar</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="suspended">Suspendidos</option></select></div></div>' +
+      '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Por revisar</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="paused">En pausa</option><option value="suspended">Suspendidos</option></select></div></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Comercio</th><th>Contacto</th><th>Cobros</th><th>Plan</th><th>Estado</th><th></th></tr></thead><tbody data-a-rows><tr><td colspan="6"><div class="empty-block"><strong>Cargando</strong></div></td></tr></tbody></table></div></section>';
     let list = [];
     const plan = function (id) { const p = D.plans.find(function (x) { return x.id === id; }); return p ? p.name : "—"; };
@@ -1411,7 +1419,7 @@
       $("[data-a-rows]").innerHTML = rows.length ? rows.map(function (m) {
         const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
           m.accountStatus === "active" ? '<button class="btn-text danger" type="button" data-set="' + m.id + ':suspended">Suspender</button>' :
-          m.accountStatus === "suspended" ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">Reactivar</button>' : "";
+          (m.accountStatus === "suspended" || m.accountStatus === "paused") ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
         return '<tr class="is-link" data-open-m="' + m.id + '" tabindex="0"><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC/CI " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "<small>" + credLine(m) + "</small></div></td>" +
@@ -1462,7 +1470,7 @@
       checks.push([!!phone, "Teléfono de contacto cargado"]);
       const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Activar comercio</button>' :
         m.accountStatus === "active" ? '<button class="btn btn-ghost btn-sm" type="button" data-m-set="suspended">Suspender</button>' :
-        m.accountStatus === "suspended" ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Reactivar</button>' : "";
+        (m.accountStatus === "suspended" || m.accountStatus === "paused") ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
       openDrawer(m.tradeName,
         '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctPill(m.accountStatus) + (act ? "<div>" + act + "</div>" : "") + "</div>" +
         (m.activationRequestedAt ? '<p class="muted" style="margin-top:8px;font-size:12.5px">Pidió la activación el ' + dateLong(m.activationRequestedAt) + "</p>" : "") + "</div>" +
@@ -1483,6 +1491,7 @@
         (m.acceptsBinance ? '<div class="drawer-section"><h3>Binance Pay</h3><dl class="kv">' + kv("Pay ID", m.binance ? '<span class="mono">' + esc(m.binance.pay_id) + "</span>" : "") +
           (m.binance && m.binance.nickname ? kv("Alias", esc(m.binance.nickname)) : "") + kv("Clave de Binance", credRow(m, "binance")) + "</dl></div>" : "") +
         '<div class="drawer-section"><h3>Plan</h3>' + (pl ? '<dl class="kv">' + kv("Plan", esc(pl.name)) + kv("Precio mensual", money(pl.price, "PYG")) +
+          (m.planExpiresAt ? kv("Vence", esc(new Date(m.planExpiresAt).toLocaleString("es-PY", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Asuncion" }))) : "") +
           kv("Transferencias por mes", pl.included ? nf0.format(pl.included) : "A convenir") + kv("Binance Pay por mes", pl.includedBinance ? nf0.format(pl.includedBinance) : "A convenir") +
           kv("Espacio de comprobantes", fmtMb(pl.storageMb)) + "</dl>" : '<p class="muted">Todavía no eligió un plan.</p>') + "</div>",
         function (body) {
@@ -1598,11 +1607,12 @@
     };
     const form = function (p) {
       const isNew = !p;
-      const v = p || { name: "", price: "", included: "", includedBinance: "", storageMb: "", description: "", active: true, sort: D.plans.length + 1 };
+      const v = p || { name: "", price: "", priceUsd: "", included: "", includedBinance: "", storageMb: "", description: "", active: true, sort: D.plans.length + 1 };
       openDrawer(isNew ? "Nuevo plan" : "Editar plan",
         '<form novalidate data-plan-form><div class="form-grid">' +
         field({ name: "name", label: "Nombre", value: v.name, rules: "required", full: true }) +
         field({ name: "price", label: "Precio mensual", value: v.price, rules: "required integer", addon: "Gs.", attrs: ' inputmode="numeric"' }) +
+        field({ name: "priceUsd", label: "Precio en dólares (Binance Pay)", value: v.priceUsd || "", rules: "positive", addon: "US$", attrs: ' inputmode="decimal"', hint: "Vacío si no se cobra por Binance Pay." }) +
         field({ name: "included", label: "Transferencias por mes", value: v.included || "", rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si es a convenir." }) +
         field({ name: "includedBinance", label: "Binance Pay por mes", value: v.includedBinance || "", rules: "integer", attrs: ' inputmode="numeric"' }) +
         field({ name: "storageMb", label: "Espacio para comprobantes", value: v.storageMb || "", rules: "integer", addon: "MB", attrs: ' inputmode="numeric"', hint: "Al llenarse se borran los comprobantes más viejos." }) +
@@ -1620,7 +1630,7 @@
             });
           });
           bindForm($("[data-plan-form]", body), async function (fd, f) {
-            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), included: fd.get("included") ? Number(fd.get("included")) : null, includedBinance: fd.get("includedBinance") ? Number(fd.get("includedBinance")) : null, storageMb: fd.get("storageMb") ? Number(fd.get("storageMb")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), priceUsd: fd.get("priceUsd") ? Number(String(fd.get("priceUsd")).replace(",", ".")) : null, included: fd.get("included") ? Number(fd.get("included")) : null, includedBinance: fd.get("includedBinance") ? Number(fd.get("includedBinance")) : null, storageMb: fd.get("storageMb") ? Number(fd.get("storageMb")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
             const r = await submitting(f, function () { return window.PN_API.savePlan(draft); }, isNew ? "Plan creado" : "Plan actualizado");
             if (!r.ok) return;
             if (isNew) D.plans.push(r.value); else Object.assign(p, r.value);

@@ -303,6 +303,50 @@
     });
   };
 
+  /* ---------- Pago del plan (alta pendiente, plan vencido o renovación) ---------- */
+  async function payView(mode) {
+    stepsEl.innerHTML = "";
+    document.querySelector(".alta-grid").style.gridTemplateColumns = "minmax(0, 1fr)";
+    const plans = D.plans.filter(function (p) { return p.active; });
+    const T = {
+      pending: ["Pagá tu plan para activar tu cuenta", "Tus datos ya están cargados. Elegí el plan y pagá desde acá: cuando se verifique el pago, tu comercio queda activo."],
+      paused: ["Tu plan venció", "Tu comercio está en pausa y no recibe cobros. Pagá un mes de plan y vuelve a funcionar apenas se verifique el pago."],
+      renew: ["Renovar plan", "El mes nuevo se suma al final de tu plan actual."]
+    }[mode];
+    view.innerHTML = "<h1>" + T[0] + "</h1><p class=\"lede\">" + T[1] + "</p>" +
+      '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px"><div class="plan-pick" role="radiogroup" aria-label="Planes">' +
+      plans.map(function (p) {
+        return '<label><input type="radio" name="plan" value="' + p.id + '"' + (p.id === D.merchant.planId ? " checked" : "") + '><span><span class="p-name">' + esc(p.name) + '</span><span class="p-sub">' + nf0.format(p.included || 0) + " por transferencia" + (p.includedBinance ? " y " + nf0.format(p.includedBinance) + " por Binance Pay" : "") + " al mes</span></span>" + '<span class="p-price">Gs. ' + nf0.format(p.price) + "<small>por mes</small></span></label>";
+      }).join("") + '</div><span class="err" data-plan-err role="alert"></span>' +
+      '<div class="alta-block" style="border:0;padding:20px 0 0"><h2>¿Cómo vas a pagar?</h2><div class="plan-pick" role="radiogroup" aria-label="Medio de pago" data-methods><p class="muted" style="margin:0">Cargando medios de pago…</p></div><span class="err" data-method-err role="alert"></span></div>' +
+      '</div></div><div class="alta-actions"><button class="btn btn-primary" type="submit" disabled data-pay>Pagar</button>' + (mode === "renew" ? '<a class="btn btn-ghost" href="../">Volver al panel</a>' : "") + "</div></form>";
+    const form = $("[data-form]", view), box = $("[data-methods]", view), btn = $("[data-pay]", view);
+    let methods = [];
+    const price = function () { return plans.find(function (p) { return p.id === (form.querySelector('input[name="plan"]:checked') || {}).value; }); };
+    const drawMethods = function () {
+      const p = price();
+      const opts = methods.filter(function (m) { return m === "transfer" || (p && p.priceUsd); });
+      box.innerHTML = opts.length ? opts.map(function (m, i) {
+        const t = m === "transfer";
+        return '<label><input type="radio" name="method" value="' + m + '"' + (i === 0 ? " checked" : "") + '><span><span class="p-name">' + (t ? "Transferencia bancaria" : "Binance Pay") + '</span><span class="p-sub">' + (t ? "Desde cualquier banco de Paraguay, en guaraníes" : "En USDT") + '</span></span><span class="p-price">' + (t ? "Gs. " + nf0.format(p ? p.price : 0) : "US$ " + (p ? p.priceUsd : 0).toFixed(2).replace(".", ",")) + "</span></label>";
+      }).join("") : '<p class="muted" style="margin:0">Todavía no hay un medio de pago disponible para este plan.</p>';
+      btn.disabled = !opts.length || !p;
+    };
+    form.addEventListener("change", drawMethods);
+    try { methods = (await api.planCall({ action: "plan_options" })).methods; } catch (e) { box.innerHTML = '<p class="muted" style="margin:0">' + esc(e.message) + "</p>"; return; }
+    drawMethods();
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const p = price(), m = (form.querySelector('input[name="method"]:checked') || {}).value;
+      if (!p) { $("[data-plan-err]", view).textContent = "Elegí un plan."; return; }
+      run(btn, async function () {
+        const r = await api.planCall({ action: "plan_open", plan: p.id, method: m });
+        location.href = "../checkout/?t=" + r.token;
+        await new Promise(function () { /* la página cambia */ });
+      });
+    });
+  }
+
   /* ---------- Estados fuera del asistente ---------- */
   function stateView(kind) {
     stepsEl.innerHTML = "";
@@ -314,8 +358,10 @@
   }
   function render() {
     const st = D.merchant.accountStatus;
+    if (st === "active" && !D.user.isAdmin && /[?&]renovar=1/.test(location.search)) { payView("renew"); return; }
     if (st === "active" || D.user.isAdmin) { location.replace(PANEL); return; }
-    if (st === "pending_review") { stateView("pending"); return; }
+    if (st === "paused") { payView("paused"); return; }
+    if (st === "pending_review") { if (D.plans.some(function (p) { return p.active; }) && D.merchant.planId) payView("pending"); else stateView("pending"); return; }
     if (st === "suspended") { stateView("suspended"); return; }
     const saved = D.merchant.onboardingStep;
     const first = active().find(function (s) { return s.n >= saved; }) || active()[0];
