@@ -2,6 +2,7 @@
 // Toda la lógica de negocio vive en las funciones engine_* de la base (solo ejecutables con service_role).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildPrompt, judge, parseExtraction, SCHEMA } from "./receipt.ts";
+import { fetchTransactions, matchTransaction, TX_ID } from "./binance.ts";
 
 const ALLOWED = [
   /^https:\/\/golden-flan-a18bb6\.netlify\.app$/,
@@ -35,7 +36,7 @@ const publicUrl = (bucket: string, path: string | null) => path ? `${url}/storag
 async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
   if (typeof merchantSlug !== "string" || typeof linkSlug !== "string" || !SLUG.test(merchantSlug) || !SLUG.test(linkSlug)) throw new Fail("link_not_found", 404);
   const { data: m } = await db.from("merchants")
-    .select("id, trade_name, logo_path, status, account_status, accepts_transfer, order_expiry_min")
+    .select("id, trade_name, logo_path, status, account_status, accepts_transfer, accepts_binance, order_expiry_min")
     .eq("slug", merchantSlug).maybeSingle();
   if (!m || m.status !== "active" || m.account_status !== "active") throw new Fail("link_not_found", 404);
   const { data: l } = await db.from("payment_links")
@@ -52,6 +53,11 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
     .eq("merchant_id", m.id).eq("bank", "Solar Banco").eq("active", true);
   const methods: string[] = [];
   if (m.accepts_transfer && l.currency === "PYG" && l.methods.includes("transfer") && (solar ?? 0) > 0) methods.push("transfer");
+  if (m.accepts_binance && l.currency === "USD" && l.methods.includes("binance")) {
+    const { data: bn } = await db.from("binance_accounts").select("id").eq("merchant_id", m.id).maybeSingle();
+    const { data: cred } = await db.from("merchant_credentials").select("status").eq("merchant_id", m.id).eq("kind", "binance").maybeSingle();
+    if (bn && cred && cred.status !== "failed") methods.push("binance");
+  }
   return { m, l, methods };
 }
 
@@ -128,20 +134,22 @@ async function handle(body: Record<string, unknown>) {
     case "open": {
       const { m, l, methods } = await loadLink(body.merchant, body.link);
       const method = body.method;
-      if (method !== "transfer" || !methods.includes("transfer")) throw new Fail("method_unavailable");
+      if ((method !== "transfer" && method !== "binance") || !methods.includes(method as string)) throw new Fail("method_unavailable");
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email)) throw new Fail("invalid_email");
       let amount = l.amount as number | null;
       if (amount == null) {
         amount = Number(body.amount);
-        if (!Number.isFinite(amount) || amount < 1000 || amount > 500_000_000 || !Number.isInteger(amount)) throw new Fail("invalid_amount");
+        if (l.currency === "USD") {
+          if (!Number.isFinite(amount) || amount < 1 || amount > 100_000 || Math.round(amount * 100) !== amount * 100) throw new Fail("invalid_amount");
+        } else if (!Number.isFinite(amount) || amount < 1000 || amount > 500_000_000 || !Number.isInteger(amount)) throw new Fail("invalid_amount");
       }
       // Freno básico contra creación masiva de órdenes.
       const since = new Date(Date.now() - 10 * 60_000).toISOString();
       const { count } = await db.from("orders").select("id", { count: "exact", head: true }).eq("merchant_id", m.id).eq("status", "pending").gte("created_at", since);
       if ((count ?? 0) >= 100) throw new Fail("too_many_requests", 429);
       const { data, error } = await db.rpc("engine_create_order", {
-        p_merchant: m.id, p_method: "transfer", p_amount: amount, p_currency: l.currency, p_link: l.id,
+        p_merchant: m.id, p_method: method, p_amount: amount, p_currency: l.currency, p_link: l.id,
         p_product_name: l.title, p_customer_email: email,
       });
       if (error) throw new Fail(/quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0] ?? "order_failed");
@@ -178,6 +186,27 @@ async function handle(body: Record<string, unknown>) {
       await db.from("orders").update({ receipt_path: path, receipt_data: { ...keep, dest_account: v.destAccount } }).eq("id", o.id);
       const { error } = await db.rpc("engine_set_payer", { p_token: t, p_entity: ent.id, p_identifier: v.identifier, p_name: v.payerName });
       if (error) throw new Fail(/invalid_identifier|invalid_entity|order_not_found/.exec(error.message)?.[0] ?? "order_failed");
+      return { order: await view(t) };
+    }
+    case "binance": {
+      const t = token(body);
+      const txId = typeof body.txid === "string" ? body.txid.trim() : "";
+      if (!TX_ID.test(txId)) throw new Fail("binance_invalid_id");
+      const att = await db.rpc("engine_binance_attempt", { p_token: t });
+      const a = att.data as { error?: string; order_id?: string; merchant_id?: string; amount?: number; created_at?: string } | null;
+      if (!a) throw new Fail("order_failed");
+      if (a.error) throw new Fail(a.error, a.error === "too_many_attempts" ? 429 : 400);
+      const { data: raw } = await db.rpc("read_merchant_credential", { p_merchant: a.merchant_id, p_kind: "binance" });
+      let creds: { apiKey: string; apiSecret: string } | null = null;
+      try { creds = raw ? JSON.parse(raw as string) : null; } catch { creds = null; }
+      if (!creds?.apiKey || !creds?.apiSecret) throw new Fail("binance_unavailable", 503);
+      const since = new Date(a.created_at!).getTime() - 5 * 60_000;
+      const got = await fetchTransactions(creds.apiKey, creds.apiSecret, since);
+      if (!got.ok) throw new Fail(got.reason === "busy" ? "binance_busy" : "binance_unavailable", 503);
+      const v = matchTransaction(got.rows, txId, { amount: Number(a.amount), createdAt: a.created_at! });
+      if (!v.ok) throw new Fail("binance_" + v.reason, 422);
+      const { error } = await db.rpc("engine_binance_approve", { p_token: t, p_tx_id: v.txId, p_tx_time: v.time.toISOString(), p_amount: v.amount, p_currency: v.currency, p_payer: v.payer });
+      if (error) throw new Fail(/binance_used|order_closed|order_not_found/.exec(error.message)?.[0] ?? "order_failed");
       return { order: await view(t) };
     }
     case "cancel": {

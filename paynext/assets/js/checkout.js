@@ -29,6 +29,7 @@
 
   const WAIT_MS = 45000;
   const SOLAR = "Solar Banco S.A.E.";
+  let METHOD = "transfer";
   let ICONS = {};
   let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null, waitId = null;
   const state = { email: "", entity: null, picked: null, thumb: null, error: "" };
@@ -138,7 +139,7 @@
     render("email",
       "<h1>¿A qué correo te enviamos el comprobante?</h1><p class=\"lede\">Lo usamos para confirmar tu pago y avisarte si falta algo.</p>" +
       '<form novalidate data-form><div class="field"><label for="email">Correo electrónico</label><input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="nombre@correo.com" value="' + esc(state.email) + '"><p class="err" role="alert"></p></div>' +
-      (LINK.amount == null && !O ? '<div class="field" style="margin-top:14px"><label for="amount">Monto a pagar (Gs.)</label><input class="input" id="amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="50.000" value="' + esc(state.amount || "") + '"><p class="err" role="alert"></p></div>' : "") +
+      (LINK.amount == null && !O ? '<div class="field" style="margin-top:14px"><label for="amount">Monto a pagar (' + (LINK.currency === "USD" ? "US$" : "Gs.") + ')</label><input class="input" id="amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="50.000" value="' + esc(state.amount || "") + '"><p class="err" role="alert"></p></div>' : "") +
       '<p class="co-err" data-err role="alert"></p><div class="co-actions"><button class="btn btn-primary" type="submit">Continuar</button></div></form>',
       function (root) {
         const form = $("[data-form]", root), input = form.elements.email, field = input.closest(".field");
@@ -150,8 +151,12 @@
           return "";
         };
         const validAmt = function () {
-          const n = Number(amt.value.replace(/\./g, "").replace(/\s/g, ""));
           if (!amt.value.trim()) return "Ingresá el monto.";
+          if (LINK.currency === "USD") {
+            const u = Number(amt.value.replace(",", ".").trim());
+            return Number.isFinite(u) && u >= 1 && Math.round(u * 100) === u * 100 ? "" : "El monto mínimo es US$ 1,00, con hasta dos decimales.";
+          }
+          const n = Number(amt.value.replace(/\./g, "").replace(/\s/g, ""));
           if (!Number.isInteger(n) || n < 1000) return "El monto mínimo es Gs. 1.000.";
           return "";
         };
@@ -165,10 +170,10 @@
           state.email = input.value.trim();
           if (amt) state.amount = amt.value;
           const btn = $("button[type=submit]", form); btn.disabled = true; btn.textContent = "Preparando tu pago…"; fail(root, "");
-          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: "transfer", email: state.email };
-          if (amt) body.amount = Number(amt.value.replace(/\./g, ""));
+          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email };
+          if (amt) body.amount = LINK.currency === "USD" ? Number(amt.value.replace(",", ".").trim()) : Number(amt.value.replace(/\./g, ""));
           (orderToken ? Promise.resolve({ token: orderToken, order: O }) : api(body)).then(function (r) {
-            orderToken = r.token; setOrder(r.order); steps.bank();
+            orderToken = r.token; setOrder(r.order); if (METHOD === "binance") steps.binance(); else steps.bank();
           }, function (er) { btn.disabled = false; btn.textContent = "Continuar"; fail(root, errText(er)); });
         });
         if (!state.email) setTimeout(function () { input.focus(); }, 50);
@@ -357,6 +362,70 @@
       });
   };
 
+  const BINANCE_MSG = {
+    binance_invalid_id: "El Order ID no parece válido. Copialo desde el detalle de la operación en Binance.",
+    binance_not_found: "No encontramos esa operación en la cuenta del comercio. Revisá el Order ID y que ya hayas enviado el pago. Si recién pagaste, esperá unos segundos y probá de nuevo.",
+    binance_amount: "El monto de esa operación no coincide con el de la orden. Tiene que ser exactamente el monto indicado.",
+    binance_currency: "El pago tiene que hacerse en USDT.",
+    binance_direction: "Esa operación no es un pago recibido por el comercio.",
+    binance_type: "Esa operación no es un pago de Binance Pay.",
+    binance_time: "Esa operación es anterior a esta orden. Hacé el pago después de abrir la orden.",
+    binance_used: "Esa operación ya fue usada para otro pago.",
+    binance_unavailable: "Ahora no podemos consultar Binance. Probá de nuevo en un momento. Si sigue igual, avisale al comercio.",
+    binance_busy: "Hay mucha demanda en Binance ahora. Probá de nuevo en unos segundos.",
+    too_many_attempts: "Llegaste al máximo de intentos para esta orden. Si ya pagaste, avisale al comercio con el Order ID.",
+    order_closed: "Esta orden ya no admite verificaciones."
+  };
+
+  steps.binance = function () {
+    const r = O.receiving || {};
+    render("binance",
+      back("email") + "<h1>Pagá con Binance Pay</h1><p class=\"lede\">Enviá el monto exacto a este Pay ID y después ingresá el Order ID de la operación.</p>" +
+      '<div class="co-block"><div class="co-binance-id"><small>Pay ID</small><span class="pid">' + esc(r.pay_id || "") + "</span>" + (r.nickname ? "<small>" + esc(r.nickname) + "</small>" : "") + copyBtn(r.pay_id || "", "Pay ID") + "</div>" +
+      '<dl class="co-pay-data"><div class="co-pd-row amount"><dt>Monto exacto</dt><dd>' + money(total, "USD") + " <small>en USDT</small></dd>" + copyBtn(total.toFixed(2), "Monto") + "</div></dl></div>" +
+      '<ol class="co-howto"><li><span>En Binance entrá a <b>Pay</b> y elegí <b>Enviar</b>.</span></li><li><span>Ingresá el Pay ID y el monto exacto en <b>USDT</b>.</span></li><li><span>Al terminar, abrí el detalle de la operación y copiá el <b>Order ID</b>.</span></li></ol>' +
+      '<form novalidate data-form style="margin-top:18px"><div class="field"><label for="txid">Order ID de la operación</label><input class="input" id="txid" name="txid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pegá el Order ID" value="' + esc(state.txid || "") + '"><span class="err" role="alert"></span></div>' +
+      '<p class="co-err' + (state.error ? " is-on" : "") + '" data-err role="alert">' + esc(state.error || "") + '</p><div class="co-actions"><button class="btn btn-primary" type="submit">Verificar pago</button></div></form>',
+      function (root) {
+        bindCopy(root);
+        const form = $("[data-form]", root), input = form.elements.txid, field = input.closest(".field");
+        state.error = "";
+        form.addEventListener("submit", function (e) {
+          e.preventDefault();
+          const v = input.value.trim();
+          if (!/^[A-Za-z0-9_-]{6,64}$/.test(v)) { setErr(field, "Ingresá el Order ID tal como figura en Binance."); input.focus(); return; }
+          setErr(field, "");
+          state.txid = v;
+          steps.verifyBinance(api({ action: "binance", token: orderToken, txid: v }));
+        });
+      });
+  };
+
+  steps.verifyBinance = function (call) {
+    const rows = [["Consultando Binance Pay", "Order ID " + state.txid], ["Comprobando monto y fecha", money(total, "USD")], ["Confirmando con el comercio", "Orden " + O.number]];
+    render("verify",
+      "<h1>Estamos verificando tu pago</h1><p class=\"lede\">Puede tardar unos segundos. No cierres esta página.</p>" +
+      '<div class="co-verify"><ol class="co-checks" data-checks>' + rows.map(function (c) { return '<li><span class="ic" aria-hidden="true"></span><span>' + esc(c[0]) + "<br><small>" + esc(c[1]) + "</small></span><small data-t></small></li>"; }).join("") + "</ol></div>",
+      function (root) {
+        const items = $$("[data-checks] li", root);
+        let t0 = Date.now();
+        const mark = function (i, st) {
+          items[i].classList.toggle("is-run", st === "is-run");
+          items[i].classList.toggle("is-ok", st === "is-ok");
+          if (st === "is-ok") { $("[data-t]", items[i]).textContent = ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",") + " s"; t0 = Date.now(); }
+        };
+        mark(0, "is-run");
+        call.then(function (r) {
+          O = Object.assign(O, r.order);
+          mark(0, "is-ok"); mark(1, "is-ok"); mark(2, "is-ok");
+          setTimeout(steps.done, 700);
+        }, function (er) {
+          state.error = BINANCE_MSG[er.code] || errText(er);
+          steps.binance();
+        });
+      });
+  };
+
   steps.notfound = function () {
     clearInterval(timerId);
     render("cancelled",
@@ -382,8 +451,8 @@
     const rows = [
       ["Comercio", esc($("[data-merchant-name]").textContent)],
       ["Orden", esc(O.number)],
-      ["Método", (ICONS.transfer ? '<img src="' + esc(ICONS.transfer) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Transferencia bancaria"],
-      ["Desde", esc(state.entity ? state.entity.name : "")],
+      ["Método", METHOD === "binance" ? (ICONS.binance ? '<img src="' + esc(ICONS.binance) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Binance Pay" : (ICONS.transfer ? '<img src="' + esc(ICONS.transfer) + '" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px;border-radius:4px">' : "") + "Transferencia bancaria"],
+      METHOD === "binance" ? ["Referencia", esc(state.txid || "")] : ["Desde", esc(state.entity ? state.entity.name : "")],
       ["Fecha", when],
       ["Comprobante a", esc(state.email)]
     ];
@@ -435,8 +504,8 @@
   $("[data-total]").textContent = "";
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
-    if (r.methods.indexOf("transfer") < 0) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
-    LINK = r.link; ICONS = r.icons || {}; setMerchant(r.merchant);
+    if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
+    LINK = r.link; ICONS = r.icons || {}; METHOD = r.methods[0]; setMerchant(r.merchant);
     $("[data-order-ref]").textContent = r.link.title;
     if (r.link.amount != null) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();
