@@ -372,40 +372,6 @@ svg { flex: none; }
 .ip-add { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line-soft); }
 .ip-add .field { flex: 1; }
 
-.docs { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
-.docs-toc { position: sticky; top: 88px; font-size: 14px; }
-.docs-toc p { font-size: 12px; color: var(--ink-3); margin: 16px 0 6px; font-weight: 500; }
-.docs-toc p:first-child { margin-top: 0; }
-.docs-toc a { display: block; padding: 5px 0 5px 12px; text-decoration: none; color: var(--ink-2); border-left: 1px solid var(--line); }
-.docs-toc a:hover { color: var(--ink); }
-.docs-toc a.is-on { color: var(--blue); border-left-color: var(--blue); }
-.doc-article { max-width: 760px; }
-.doc-article section { padding-bottom: 36px; margin-bottom: 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 88px; }
-.doc-article section:last-child { border-bottom: 0; }
-.doc-article h2 { font-size: 21px; margin-bottom: 10px; }
-.doc-article h3 { font-size: 15px; margin: 22px 0 8px; }
-.doc-article p { color: var(--ink-2); font-size: 15px; line-height: 1.65; }
-.doc-article p + p { margin-top: 10px; }
-.doc-article code:not(pre code) { font-family: var(--mono); font-size: 13px; background: var(--paper); padding: 1px 6px; border-radius: 4px; color: var(--ink); }
-.endpoint { display: inline-flex; align-items: center; gap: 10px; margin: 6px 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-family: var(--mono); font-size: 13.5px; }
-.verb { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--blue-tint); color: var(--blue-deep); }
-.verb.get { background: var(--ok-tint); color: var(--ok); }
-.code { margin: 12px 0 0; border-radius: var(--radius); background: var(--ink); color: #D6DEF5; overflow: hidden; }
-.code-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
-.code-tabs button { border: 0; background: none; color: rgba(255,255,255,.55); font-size: 12.5px; padding: 8px 10px; cursor: pointer; border-bottom: 2px solid transparent; }
-.code-tabs button[aria-selected="true"] { color: var(--white); border-bottom-color: #6E96FF; }
-.code-tabs .copy-btn { margin-left: auto; color: rgba(255,255,255,.55); }
-.code-tabs .copy-btn:hover { background: rgba(255,255,255,.08); color: var(--white); }
-.code pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.65; }
-.code .k { color: #8FB0FF; }
-.code .s { color: #9FDDB8; }
-.code .c { color: #7B86A6; }
-.params { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--white); }
-.params li { display: grid; grid-template-columns: 170px 1fr; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line-soft); font-size: 14px; }
-.params li:first-child { border-top: 0; }
-.params code { font-family: var(--mono); font-size: 13px; color: var(--ink); }
-.params .type { display: block; font-size: 12px; color: var(--ink-3); font-family: var(--mono); }
-.params .req { color: var(--bad); font-size: 11.5px; margin-left: 4px; }
 
 .event-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
 .event-grid .check code { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); display: block; }
@@ -471,8 +437,6 @@ svg { flex: none; }
   .side.is-open { transform: none; visibility: visible; transition: transform .22s ease; box-shadow: 24px 0 48px -24px rgba(10,19,48,.35); }
   .side-close, .menu-btn { display: inline-grid; }
   .side-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(10,19,48,.32); }
-  .docs { grid-template-columns: minmax(0, 1fr); }
-  .docs-toc { position: static; display: none; }
   .key-row { grid-template-columns: minmax(0, 1fr) auto; }
   .key-row > div:first-child { grid-column: 1 / -1; }
 }
@@ -494,7 +458,6 @@ svg { flex: none; }
   .field-inline input { min-width: 0; width: 100%; }
   .toolbar .field-inline:first-child { flex: 1 1 100%; }
   .kv { grid-template-columns: 110px 1fr; }
-  .params li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .notif-matrix th, .notif-matrix td { padding: 12px 12px; }
   .notif-matrix .c { width: 64px; }
   .chart { height: 200px; }
