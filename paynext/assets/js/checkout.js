@@ -281,6 +281,10 @@
       "</dl></div>" +
       '<form novalidate data-form><p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
       '<p class="co-err" data-err role="alert"></p>' +
+      '<div class="co-rules"><h2>Para tener en cuenta</h2><ul>' +
+      "<li>Se tienen que ver el nombre y el número de cuenta de quien envía y de quien recibe.</li>" +
+      "<li>El monto transferido debe ser exactamente <strong>" + money(total, "PYG") + "</strong>, ni más ni menos.</li>" +
+      "</ul><p>Subir comprobantes falsos o manipulados constituye fraude electrónico y será penalizado conforme a la ley.</p></div>" +
       '<div class="co-actions"><button class="btn btn-primary" type="submit">Verificar pago</button></div>' +
       '<p class="co-fine">Leemos tu nombre, tu cuenta y el destino del comprobante y confirmamos el pago con el aviso de Solar Banco.</p></form>',
       function (root) {
