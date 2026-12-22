@@ -467,7 +467,7 @@ svg { flex: none; }
 }
 @media (max-width: 960px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .side { position: fixed; z-index: 80; left: 0; top: 0; bottom: 0; width: 280px; transform: translateX(-100%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+  .side { position: fixed; z-index: 80; left: 0; top: 0; bottom: 0; height: 100vh; height: 100dvh; padding-bottom: calc(24px + env(safe-area-inset-bottom)); width: 280px; transform: translateX(-100%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
   .side.is-open { transform: none; visibility: visible; transition: transform .22s ease; box-shadow: 24px 0 48px -24px rgba(10,19,48,.35); }
   .side-close, .menu-btn { display: inline-grid; }
   .side-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(10,19,48,.32); }
@@ -537,7 +537,8 @@ svg { flex: none; }
 @keyframes boot-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .boot img { animation: none; } }
 .side-logout { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 4px; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--ink-2); cursor: pointer; border-radius: 6px; }
-.side-logout:hover { color: var(--ink); }
+.side-logout { color: #C62828; font-weight: 500; }
+.side-logout:hover { color: #A31515; }
 .side-logout svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .empty-block { white-space: normal; padding: 40px 24px; text-align: center; color: var(--ink-3); }
 .empty-block strong { display: block; color: var(--ink); font-weight: 500; font-size: 15px; margin-bottom: 4px; }
