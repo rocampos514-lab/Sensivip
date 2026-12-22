@@ -323,7 +323,7 @@
     /* Administración */
     async adminMerchants() {
       const res = await Promise.all([
-        db.from("merchants").select("*, bank_accounts(holder, number), binance_accounts(pay_id), merchant_credentials(kind, status)").order("created_at", { ascending: false }),
+        db.from("merchants").select("*, bank_accounts(bank, holder, account_type, currency, number, document, active), binance_accounts(pay_id, nickname), merchant_credentials(kind, status, status_detail, checked_at)").order("created_at", { ascending: false }),
         db.from("profiles").select("id, full_name, notif_email, phone")
       ]);
       fail(res[0].error); fail(res[1].error);

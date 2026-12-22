@@ -1388,7 +1388,7 @@
         const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
           m.accountStatus === "active" ? '<button class="btn-text danger" type="button" data-set="' + m.id + ':suspended">Suspender</button>' :
           m.accountStatus === "suspended" ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">Reactivar</button>' : "";
-        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC/CI " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
+        return '<tr class="is-link" data-open-m="' + m.id + '" tabindex="0"><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC/CI " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "<small>" + credLine(m) + "</small></div></td>" +
           '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctPill(m.accountStatus) + '</td><td class="r" data-m="end">' + act + "</td></tr>";
@@ -1404,6 +1404,84 @@
         });
       });
     };
+    const kv = function (k, v) { return "<dt>" + k + "</dt><dd>" + (v === "" || v == null ? '<span class="muted">—</span>' : v) + "</dd>"; };
+    const waLink = function (phone) {
+      let d = String(phone || "").replace(/\D/g, "");
+      if (!d) return "";
+      if (d.charAt(0) === "0") d = "595" + d.slice(1);
+      return "https://wa.me/" + d;
+    };
+    const credRow = function (m, kind) {
+      const c = (m.credentials || []).find(function (x) { return x.kind === kind; });
+      if (!c) return '<span class="status st-off">Falta</span>';
+      const st = c.status === "verified" ? '<span class="status st-ok">Verificada</span>' : c.status === "failed" ? '<span class="status st-off">Con error</span>' : '<span class="status st-wait">Por verificar</span>';
+      return st + (c.status_detail ? '<br><small class="muted">' + esc(c.status_detail) + "</small>" : "") + (c.checked_at ? '<br><small class="muted">Probada ' + whenShort(c.checked_at) + "</small>" : "");
+    };
+    const openMerchant = function (m) {
+      const bank = (m.banks || []).find(function (b) { return b.active; }) || (m.banks || [])[0];
+      const pl = D.plans.find(function (x) { return x.id === m.planId; });
+      const wa = waLink(m.phone || m.ownerPhone), phone = m.phone || m.ownerPhone;
+      const gmail = (m.credentials || []).find(function (x) { return x.kind === "gmail"; });
+      const bin = (m.credentials || []).find(function (x) { return x.kind === "binance"; });
+      const checks = [];
+      if (m.acceptsTransfer) {
+        checks.push([!!bank, "Cuenta de Solar Banco cargada"]);
+        checks.push([!!(bank && bank.document), "Cédula del titular cargada"]);
+        checks.push([!!m.mailbox, "Correo de avisos indicado"]);
+        checks.push([!!gmail && gmail.status === "verified", "Clave de Gmail verificada"]);
+      }
+      if (m.acceptsBinance) {
+        checks.push([!!m.binance, "Pay ID de Binance cargado"]);
+        checks.push([!!bin && bin.status === "verified", "Clave de Binance verificada"]);
+      }
+      checks.push([!!pl, "Plan elegido"]);
+      checks.push([!!phone, "Teléfono de contacto cargado"]);
+      const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Activar comercio</button>' :
+        m.accountStatus === "active" ? '<button class="btn btn-ghost btn-sm" type="button" data-m-set="suspended">Suspender</button>' :
+        m.accountStatus === "suspended" ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Reactivar</button>' : "";
+      openDrawer(m.tradeName,
+        '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctPill(m.accountStatus) + (act ? "<div>" + act + "</div>" : "") + "</div>" +
+        (m.activationRequestedAt ? '<p class="muted" style="margin-top:8px;font-size:12.5px">Pidió la activación el ' + dateLong(m.activationRequestedAt) + "</p>" : "") + "</div>" +
+        '<div class="drawer-section"><h3>Para validar antes de activar</h3><ul class="checklist">' + checks.map(function (c) { return '<li class="' + (c[0] ? "ok" : "no") + '">' + (c[0] ? "✓ " : "✗ ") + c[1] + "</li>"; }).join("") + "</ul></div>" +
+        '<div class="drawer-section"><h3>Contacto</h3><dl class="kv">' +
+        kv("Titular de la cuenta", esc(m.ownerName)) + kv("Correo de ingreso", m.ownerEmail ? '<a href="mailto:' + esc(m.ownerEmail) + '">' + esc(m.ownerEmail) + "</a>" : "") +
+        kv("Correo del comercio", m.email ? '<a href="mailto:' + esc(m.email) + '">' + esc(m.email) + "</a>" : "") +
+        kv("Teléfono", phone ? esc(phone) + (wa ? ' · <a href="' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") : "") +
+        "</dl></div>" +
+        '<div class="drawer-section"><h3>Comercio</h3><dl class="kv">' +
+        kv("Nombre comercial", esc(m.tradeName)) + kv("Razón social", esc(m.legalName)) + kv("RUC / CI", esc(m.ruc)) + kv("Rubro", esc(m.category)) +
+        kv("Ciudad", esc(m.city)) + kv("Dirección", esc(m.address)) + kv("Sitio web", m.website ? '<a href="' + esc(m.website) + '" target="_blank" rel="noopener">' + esc(m.website) + "</a>" : "") +
+        kv("Moneda", esc(m.defaultCurrency)) + kv("Dirección de pago", '<span class="mono">' + esc(m.slug) + "</span>") + kv("Alta", dateLong(m.createdAt)) + "</dl></div>" +
+        (m.acceptsTransfer ? '<div class="drawer-section"><h3>Cuenta que recibe las transferencias</h3>' + (bank ? '<dl class="kv">' +
+          kv("Banco", esc(bank.bank)) + kv("Titular", esc(bank.holder)) + kv("Tipo", esc(bank.account_type)) + kv("N.º de cuenta", '<span class="mono">' + esc(bank.number) + "</span>") +
+          kv("Cédula", bank.document ? '<span class="mono">' + esc(bank.document) + "</span>" : "") + kv("Moneda", esc(bank.currency)) + "</dl>" : '<p class="muted">Todavía no cargó la cuenta.</p>') +
+          '<dl class="kv" style="margin-top:12px">' + kv("Correo de avisos", esc(m.mailbox)) + kv("Clave de Gmail", credRow(m, "gmail")) + "</dl></div>" : "") +
+        (m.acceptsBinance ? '<div class="drawer-section"><h3>Binance Pay</h3><dl class="kv">' + kv("Pay ID", m.binance ? '<span class="mono">' + esc(m.binance.pay_id) + "</span>" : "") +
+          (m.binance && m.binance.nickname ? kv("Alias", esc(m.binance.nickname)) : "") + kv("Clave de Binance", credRow(m, "binance")) + "</dl></div>" : "") +
+        '<div class="drawer-section"><h3>Plan</h3>' + (pl ? '<dl class="kv">' + kv("Plan", esc(pl.name)) + kv("Precio mensual", money(pl.price, "PYG")) +
+          kv("Transferencias por mes", pl.included ? nf0.format(pl.included) : "A convenir") + kv("Binance Pay por mes", pl.includedBinance ? nf0.format(pl.includedBinance) : "A convenir") +
+          kv("Espacio de comprobantes", fmtMb(pl.storageMb)) + "</dl>" : '<p class="muted">Todavía no eligió un plan.</p>') + "</div>",
+        function (body) {
+          $$("[data-m-set]", body).forEach(function (b) {
+            b.addEventListener("click", function () {
+              const to = b.dataset.mSet;
+              const go = async function () {
+                const r = await attempt(function () { return window.PN_API.adminSetStatus(m.id, to); }, to === "suspended" ? m.tradeName + " suspendido" : m.tradeName + " activo");
+                if (r.ok) { m.accountStatus = to; closeDrawer(); draw(); }
+              };
+              if (to === "suspended") confirmAction("Suspender comercio", m.tradeName + " no podrá ingresar al panel ni recibir cobros hasta que lo reactives.", "Suspender", go); else go();
+            });
+          });
+        });
+    };
+    $("[data-a-rows]").addEventListener("click", function (e) {
+      const tr = e.target.closest("[data-open-m]");
+      if (tr && !e.target.closest("button, a")) openMerchant(list.find(function (x) { return x.id === tr.dataset.openM; }));
+    });
+    $("[data-a-rows]").addEventListener("keydown", function (e) {
+      const tr = e.target.closest("tr[data-open-m]");
+      if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openMerchant(list.find(function (x) { return x.id === tr.dataset.openM; })); }
+    });
     $("[data-a-f]").addEventListener("change", draw);
     window.PN_API.adminMerchants().then(function (rows) { list = rows; draw(); }, function () { $("[data-a-rows]").innerHTML = '<tr><td colspan="6"><div class="empty-block"><strong>No pudimos cargar los comercios</strong><p>Intentá de nuevo en unos segundos.</p></div></td></tr>'; });
   };
