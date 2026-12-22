@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const CHECKOUT = Deno.env.get("CHECKOUT_BASE") ?? "https://golden-flan-a18bb6.netlify.app/paynext/panel/checkout/";
+const CHECKOUT = Deno.env.get("CHECKOUT_BASE") ?? "https://deploy-preview-3--golden-flan-a18bb6.netlify.app/paynext/panel/checkout/"; // cambiar al dominio principal al unir el PR 3
 
 class ApiError extends Error {
   constructor(public status: number, public type: string, message: string, public param?: string) { super(message); }
