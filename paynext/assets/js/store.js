@@ -284,6 +284,12 @@
       const uid = window.PN_DATA.user.id;
       await ok(db.from("profiles").update({ notif_prefs: n.prefs, notif_email: n.email, notif_telegram: n.telegram }).eq("id", uid));
     },
+    async notificationPrefs() {
+      const r = await ok(db.from("notification_prefs").select("telegram_chat_id, types, verified_at").eq("user_id", window.PN_DATA.user.id).maybeSingle());
+      return r ? { chat: r.telegram_chat_id, types: r.types || [], verified: !!r.verified_at } : null;
+    },
+    async saveNotificationPrefs(chat, types) { await ok(db.rpc("save_notification_prefs", { p_chat_id: chat, p_types: types })); },
+    async notificationTest() { await ok(db.rpc("send_notification_test")); },
     async email(newEmail) { await ok(db.auth.updateUser({ email: newEmail })); },
     async password(current, next) {
       const email = window.PN_DATA.user.email;

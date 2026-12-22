@@ -96,3 +96,12 @@ class Store:
 
     def expire_orders(self) -> int:
         return self._call("POST", "/rpc/engine_expire_orders", {}) or 0
+
+    def pending_notifications(self, limit: int = 20) -> list[dict]:
+        return self._call("POST", "/rpc/engine_notifications_pending", {"p_limit": limit}) or []
+
+    def notification_done(self, notification_id: int, ok: bool, error: str | None = None) -> None:
+        self._call("POST", "/rpc/engine_notification_done", {"p_id": notification_id, "p_ok": ok, "p_error": error})
+
+    def purge_notifications(self) -> None:
+        self._call("POST", "/rpc/engine_notifications_purge", {})

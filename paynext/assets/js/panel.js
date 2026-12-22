@@ -1218,28 +1218,48 @@
 
   /* ---------- Notificaciones ---------- */
   views.notificaciones = function () {
-    const n = D.notifications;
-    const label = { email: "Correo", telegram: "Telegram", panel: "Panel" };
-    view.innerHTML =
-      '<div class="page-head"><div><h1>Notificaciones</h1><p>Elegí qué avisos recibís y por dónde.</p></div></div>' +
-      '<form novalidate data-notif-form><section class="sheet"><div class="table-scroll"><table class="notif-matrix"><thead><tr><th>Evento</th>' +
-      n.channels.map(function (c) { return '<th class="c">' + label[c] + "</th>"; }).join("") + "</tr></thead><tbody>" +
-      n.rows.map(function (r) {
-        return '<tr><th scope="row">' + r.label + "<small>" + r.detail + "</small></th>" + n.channels.map(function (c) {
-          return '<td class="c"><label class="switch"><input type="checkbox" name="' + r.id + "." + c + '"' + (n.prefs[r.id][c] ? " checked" : "") + ' aria-label="' + r.label + " por " + label[c] + '"><span></span></label></td>';
-        }).join("") + "</tr>";
-      }).join("") + "</tbody></table></div></section>" +
-      '<section class="sheet"><div class="sheet-head"><h2>Destinos</h2></div><div class="sheet-body"><div class="form-grid">' +
-      field({ name: "email", label: "Correo", type: "email", value: n.email, rules: "required email" }) +
-      field({ name: "telegram", label: "Usuario de Telegram", value: n.telegram, rules: "telegram", hint: "Opcional. Con el formato @usuario." }) +
-      '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar preferencias</button></div></section></form>';
-    bindForm($("[data-notif-form]"), async function (fd, form) {
-      const prefs = {};
-      n.rows.forEach(function (r) { prefs[r.id] = {}; n.channels.forEach(function (c) { prefs[r.id][c] = fd.get(r.id + "." + c) === "on"; }); });
-      const next = { prefs: prefs, email: fd.get("email").trim(), telegram: fd.get("telegram").trim() };
-      const r = await submitting(form, function () { return window.PN_API.notifications(next); }, "Preferencias guardadas");
-      if (r.ok) Object.assign(n, next);
-    });
+    const TYPES = [
+      ["payment_verified", "Pago verificado", "Cada vez que una orden se cierra como pagada."],
+      ["payment_review", "Pago en revisión", "Cuando un pago no coincide del todo y necesita tu decisión."],
+      ["account_approved", "Cuenta activada", "Cuando se aprueba tu cuenta para empezar a cobrar."]
+    ];
+    const ADMIN_TYPES = [
+      ["admin_new_merchant", "Nuevo registro", "Cada vez que alguien crea una cuenta en Paynext."],
+      ["admin_activation_request", "Solicitud de activación", "Cuando un comercio carga sus credenciales, elige plan y espera tu validación."]
+    ];
+    const bot = (window.PN_CONFIG && window.PN_CONFIG.telegramBot) || "";
+    view.innerHTML = '<div class="page-head"><div><h1>Notificaciones</h1><p>Recibí los avisos de tu cuenta en un chat de Telegram.</p></div></div>' +
+      '<div data-notif-body><section class="sheet"><div class="sheet-body"><p class="muted">Cargando…</p></div></section></div>';
+    const draw = function (cur) {
+      const chosen = cur ? cur.types : [];
+      const connected = cur && cur.chat && cur.verified;
+      const group = function (title, list) {
+        return '<section class="sheet"><div class="sheet-head"><h2>' + title + '</h2></div><div class="sheet-body"><div class="notif-list">' + list.map(function (t) {
+          return '<label class="notif-row"><span><strong>' + t[1] + "</strong><small>" + t[2] + '</small></span><span class="switch"><input type="checkbox" name="types" value="' + t[0] + '"' + (chosen.indexOf(t[0]) >= 0 ? " checked" : "") + ' aria-label="' + t[1] + '"><span></span></span></label>';
+        }).join("") + "</div></div></section>";
+      };
+      $("[data-notif-body]").innerHTML = '<form novalidate data-notif-form>' +
+        '<section class="sheet"><div class="sheet-head"><h2>Conectar Telegram</h2>' +
+        (cur && cur.chat ? '<span class="status ' + (connected ? "st-ok" : "st-off") + '">' + (connected ? "Conectado" : "Esperando confirmación") + "</span>" : "") + "</div>" +
+        '<div class="sheet-body"><ol class="steps-help"><li>Abrí Telegram y escribile <strong>/start</strong> al bot' + (bot ? " <strong>@" + esc(bot) + "</strong>" : " de Paynext") + ". Te responde con tu chat ID.</li><li>Pegá ese número acá y guardá. Te mandamos un mensaje de confirmación.</li></ol>" +
+        '<div class="form-grid">' + field({ name: "chat", label: "Chat ID de Telegram", value: cur && cur.chat ? cur.chat : "", attrs: ' inputmode="numeric" autocomplete="off"', full: true, hint: "Solo números. Dejalo vacío para dejar de recibir avisos." }) + "</div>" +
+        (cur && cur.chat ? '<p style="margin-top:12px"><button class="btn-text" type="button" data-test>Enviar mensaje de prueba</button></p>' : "") + "</div></section>" +
+        group("Avisos de tu cuenta", TYPES) + (D.user.isAdmin ? group("Avisos de administrador", ADMIN_TYPES) : "") +
+        '<div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form>';
+      const test = $("[data-test]");
+      if (test) test.addEventListener("click", async function () {
+        const r = await attempt(function () { return window.PN_API.notificationTest(); }, "Mensaje de prueba enviado");
+        if (r.ok) setTimeout(load, 8000);
+      });
+      bindForm($("[data-notif-form]"), async function (fd, form) {
+        const types = fd.getAll("types");
+        const chat = String(fd.get("chat") || "").trim();
+        const r = await submitting(form, function () { return window.PN_API.saveNotificationPrefs(chat, types); }, chat ? "Preferencias guardadas" : "Avisos desactivados");
+        if (r.ok) { load(); if (chat && (!cur || cur.chat !== chat)) setTimeout(load, 8000); }
+      });
+    };
+    const load = function () { window.PN_API.notificationPrefs().then(draw, function () { draw(null); }); };
+    load();
   };
 
   /* ---------- Mi cuenta ---------- */

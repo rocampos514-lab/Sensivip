@@ -564,3 +564,10 @@ svg { flex: none; }
 .picon strong { display: block; font-size: 14.5px; }
 .picon small { display: block; color: var(--ink-3, #6B7285); font-size: 12.5px; }
 @media (max-width: 700px) { .picon { border-right: 0; border-bottom: 1px solid var(--line-soft, #E8ECF3); } }
+
+.notif-list { display: grid; }
+.notif-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line-soft); cursor: pointer; }
+.notif-row:first-child { border-top: 0; padding-top: 0; }
+.notif-row:last-child { padding-bottom: 0; }
+.notif-row strong { display: block; font-size: 14.5px; }
+.notif-row small { display: block; color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }

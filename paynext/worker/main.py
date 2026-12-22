@@ -8,6 +8,7 @@ import threading
 import time
 
 import imap_poller
+import notifier
 from supabase_store import Store, StoreError
 
 log = logging.getLogger("paynext.worker")
@@ -60,6 +61,22 @@ class MailboxThread(threading.Thread):
             pass
 
 
+def notify_loop(store: Store, token: str, done: threading.Event):
+    """Revisa la cola de avisos cada pocos segundos, aparte de los buzones."""
+    last_purge = 0.0
+    offset = 0
+    while not done.is_set():
+        try:
+            offset = notifier.answer_commands(token, offset)
+            notifier.flush(store, token)
+            if time.monotonic() - last_purge > 86400:
+                store.purge_notifications()
+                last_purge = time.monotonic()
+        except StoreError as e:
+            log.warning("avisos: %s", e)
+        done.wait(4)
+
+
 def main():
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(name)s %(levelname)s %(message)s")
     store = Store(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
@@ -67,6 +84,11 @@ def main():
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     signal.signal(signal.SIGINT, lambda *_: done.set())
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if token:
+        threading.Thread(target=notify_loop, args=(store, token, done), daemon=True, name="notifier").start()
+    else:
+        log.info("TELEGRAM_BOT_TOKEN no está definido: los avisos por Telegram quedan sin enviar")
     last_expire = 0.0
     last_purge = -3600.0
     while not done.is_set():

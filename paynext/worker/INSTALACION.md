@@ -47,3 +47,9 @@ sudo -u paynext git -C /opt/paynext/src pull
 sudo -u paynext sh -c 'rm -rf /opt/paynext/worker && cp -r /opt/paynext/src/paynext/worker /opt/paynext/worker'
 sudo systemctl restart paynext-worker
 ```
+
+## 6. Avisos por Telegram
+1. En Telegram, hablá con @BotFather, creá un bot con /newbot y copiá el token.
+2. En la VPS: `sudo nano /etc/paynext/worker.env` y completá `TELEGRAM_BOT_TOKEN=` con ese token.
+3. `sudo systemctl restart paynext-worker`.
+Cada usuario le escribe /start al bot, recibe su chat ID y lo carga en Notificaciones.
