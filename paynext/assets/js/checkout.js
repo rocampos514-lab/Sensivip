@@ -27,7 +27,7 @@
     cross: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 12l16 16M28 12L12 28"/></svg>'
   };
 
-  const WAIT_MS = 120000;
+  const WAIT_MS = 45000;
   const SOLAR = "Solar Banco S.A.E.";
   let ICONS = {};
   let O = null, total = 0, timerId = null, left = 0, orderToken = null, pollId = null, waitId = null;
@@ -97,7 +97,7 @@
     $(".co").classList.remove("is-loading");
     progress(step);
     $(".co").classList.toggle("is-final", step === "done" || step === "cancelled" || step === "verify");
-    $("[data-leave]").hidden = step === "verify";
+    $("[data-leave]").hidden = true; // «Volver al comercio» solo existe en órdenes creadas por API
     stage.innerHTML = '<section class="co-step">' + html + "</section>";
     $$("[data-back]", stage).forEach(function (b) { b.addEventListener("click", function () { steps[b.dataset.back](); }); });
     if (mount) mount(stage);
@@ -358,12 +358,21 @@
   };
 
   steps.notfound = function () {
+    clearInterval(timerId);
     render("cancelled",
       '<div class="co-done"><div class="co-check bad">' + ICON.cross + "</div><h1>No encontramos tu pago</h1>" +
-      '<p class="lede">Todavía no recibimos el aviso de Solar Banco por ' + money(total, "PYG") + ". Si ya transferiste, puede estar demorado: volvé a verificar en unos segundos.</p>" +
-      '<div class="co-actions"><button class="btn btn-primary" type="button" data-retry>Volver a verificar</button></div>' +
-      '<p class="co-fine" style="margin-top:20px">Si el problema sigue, avisale a ' + esc($("[data-merchant-name]").textContent) + " con tu comprobante · Orden " + esc(O.number) + ".</p></div>",
-      function (root) { $("[data-retry]", root).addEventListener("click", function () { steps.verify(null); }); });
+      '<p class="lede">No recibimos el aviso de Solar Banco por ' + money(total, "PYG") + ". Si ya transferiste, avisale a " + esc($("[data-merchant-name]").textContent) + " con tu comprobante.</p>" +
+      '<div class="co-actions"><button class="btn btn-primary" type="button" data-restart>Volver al inicio</button></div>' +
+      '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + "</p></div>",
+      function (root) {
+        $("[data-restart]", root).addEventListener("click", function () {
+          orderToken = null; O = null; total = 0;
+          state.picked = null; state.thumb = null; state.error = ""; state.entity = null;
+          $("[data-timer-wrap]").hidden = true;
+          if (LINK && LINK.amount != null) $("[data-total]").innerHTML = moneyHTML(LINK.amount, LINK.currency); else $("[data-total]").textContent = "";
+          steps.email();
+        });
+      });
   };
 
   steps.done = function () {

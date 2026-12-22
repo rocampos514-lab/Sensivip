@@ -75,7 +75,7 @@
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
       method: o.method, status: o.status, reference: o.reference, fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
-      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, fee: o.fee == null ? null : Number(o.fee)
+      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
     };
   }
   function mapProduct(p, sold) {

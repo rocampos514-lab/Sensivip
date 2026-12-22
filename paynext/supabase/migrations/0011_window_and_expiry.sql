@@ -59,3 +59,6 @@ drop policy if exists platform_icons_admin on public.platform_icons;
 create policy platform_icons_admin on public.platform_icons for all to authenticated using (private.is_admin()) with check (private.is_admin());
 grant select on public.platform_icons to anon, authenticated;
 grant insert, update, delete on public.platform_icons to authenticated;
+
+-- Origen de la orden: un enlace de pago o la API del comercio (las creadas por API deben guardar 'api').
+alter table public.orders add column if not exists origin text not null default 'link' check (origin in ('link', 'api'));

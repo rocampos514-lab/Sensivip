@@ -992,7 +992,7 @@
     const o = D.orders.find(function (x) { return x.id === id; });
     if (!o) return;
     const created = new Date(o.createdAt);
-    let tl = '<li class="done">Orden creada' + (o.link ? " desde un link de pago" : " por API") + "<small>" + whenShort(o.createdAt) + "</small></li>";
+    let tl = '<li class="done">Orden creada' + (o.origin === "api" ? " por API" : " desde un enlace de pago") + "<small>" + whenShort(o.createdAt) + "</small></li>";
     if (o.status === "pending" && o.expiresAt) tl += "<li>Esperando el pago del cliente<small>Vence a las " + time(o.expiresAt) + "</small></li>";
     if (o.status === "pending" && !o.expiresAt) tl += "<li>Esperando el pago del cliente</li>";
     if (o.status === "expired") tl += '<li class="fail">Orden vencida sin pago' + (o.expiresAt ? "<small>" + whenShort(o.expiresAt) + "</small>" : "") + "</li>";
