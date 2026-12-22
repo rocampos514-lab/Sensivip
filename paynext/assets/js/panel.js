@@ -982,7 +982,7 @@
       const list = D.orders.filter(function (o) {
         if (orderTab !== "all" && o.status !== orderTab) return false;
         if (m && o.method !== m) return false;
-        if (q && (o.id + " " + o.customer + " " + o.reference + " " + o.email).toLowerCase().indexOf(q) < 0) return false;
+        if (q && (o.id + " " + o.customer + " " + o.reference + " " + (o.merchantRef || "") + " " + o.email).toLowerCase().indexOf(q) < 0) return false;
         return true;
       });
       const pages = Math.max(1, Math.ceil(list.length / PER));
@@ -1032,6 +1032,7 @@
       "<dt>Cliente</dt><dd>" + esc(o.customer || "—") + (o.email ? '<br><span class="muted">' + esc(o.email) + "</span>" : "") + "</dd>" +
       "<dt>Método</dt><dd>" + methodTag(o.method) + "</dd>" +
       (o.reference ? "<dt>" + (o.method === "binance" ? "Order ID Binance" : "N.º de operación") + '</dt><dd><span class="code-pill">' + esc(o.reference) + "</span></dd>" : "") +
+      (o.merchantRef ? '<dt>Tu referencia</dt><dd><span class="code-pill">' + esc(o.merchantRef) + "</span></dd>" : "") +
       (o.fromBank ? "<dt>Banco de origen</dt><dd>" + esc(o.fromBank) + "</dd>" : "") +
       "<dt>Creada</dt><dd>" + dateLong(created) + ", " + time(created) + "</dd>" +
       (o.status === "verified" && o.fee != null ? "<dt>Comisión</dt><dd>" + money(o.fee, o.currency) + "</dd>" : "") +
@@ -1126,7 +1127,7 @@
 
   /* ---------- Documentación ---------- */
   views.documentacion = function () {
-    const base = "https://api.paynext.com.py/v1";
+    const base = (window.PN_CONFIG && window.PN_CONFIG.apiBase) || "https://api.paynext.com.py/v1";
     const code = function (id, tabsObj) {
       const keys = Object.keys(tabsObj);
       return '<div class="code" data-code="' + id + '"><div class="code-tabs" role="tablist">' + keys.map(function (k, i) { return '<button type="button" role="tab" data-lang="' + k + '" aria-selected="' + (i === 0) + '">' + k + "</button>"; }).join("") +
@@ -1136,7 +1137,7 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>Documentación</h1><p>API REST con respuestas JSON. Base: <span class="mono">' + base + "</span></p></div></div>" +
       '<div class="docs"><nav class="docs-toc" aria-label="Contenido"><p>Primeros pasos</p><a href="#d-auth">Autenticación</a><a href="#d-flow">Cómo se verifica un pago</a>' +
-      '<p>Órdenes</p><a href="#d-create">Crear una orden</a><a href="#d-get">Consultar una orden</a><a href="#d-status">Estados</a>' +
+      '<p>Órdenes</p><a href="#d-create">Crear una orden</a><a href="#d-redirect">Llevar al cliente a pagar</a><a href="#d-get">Consultar una orden</a><a href="#d-status">Estados</a>' +
       "<p>Eventos</p><a href=\"#d-webhooks\">Webhooks</a><a href=\"#d-signature\">Firma</a><a href=\"#d-errors\">Errores</a></nav>" +
       '<article class="doc-article">' +
       '<section id="d-auth"><h2>Autenticación</h2><p>Enviá tu clave secreta en el encabezado <code>Authorization</code> de cada solicitud. Las claves se gestionan en <a href="#/api">API key</a>.</p>' +
@@ -1146,16 +1147,18 @@
       '<ul class="params">' +
       '<li><div><code>amount</code><span class="req">requerido</span><span class="type">integer | decimal</span></div><span>Monto exacto. Guaraníes sin decimales, dólares con hasta dos.</span></li>' +
       '<li><div><code>currency</code><span class="req">requerido</span><span class="type">"PYG" | "USD"</span></div><span>Moneda de la orden.</span></li>' +
-      '<li><div><code>methods</code><span class="type">array</span></div><span><code>transfer</code>, <code>binance</code> o ambos. Por defecto, los habilitados en tu comercio.</span></li>' +
+      '<li><div><code>methods</code><span class="type">array</span></div><span>Opcional. El método lo define la moneda: guaraníes por <code>transfer</code> y dólares por <code>binance</code>.</span></li>' +
       '<li><div><code>reference</code><span class="type">string</span></div><span>Tu identificador interno, por ejemplo el número de pedido.</span></li>' +
       '<li><div><code>customer</code><span class="type">object</span></div><span><code>name</code> y <code>email</code> del comprador. El nombre se compara con el titular de la transferencia.</span></li>' +
-      '<li><div><code>expires_in</code><span class="type">integer</span></div><span>Minutos hasta el vencimiento. Por defecto ' + D.settings.orderExpiry + ".</span></li></ul>" +
+      '<li><div><code>return_url</code><span class="type">string</span></div><span>Dirección https de tu tienda. Al terminar o cancelar, el botón «Volver al comercio» lleva ahí con <code>order_id</code>, <code>status</code> y <code>reference</code> en la consulta. No la uses para confirmar el pago: confirmá con el webhook o con la consulta de la orden.</span></li>' +
+      '<li><div><code>expires_in</code><span class="type">integer</span></div><span>Minutos hasta el vencimiento, de 5 a 1.440. Por defecto ' + D.settings.orderExpiry + ".</span></li></ul>" +
       code("create", {
         cURL: "curl -X POST " + base + "/orders \\\n  -H <span class=\"s\">\"Authorization: Bearer pn_sec_…\"</span> \\\n  -H <span class=\"s\">\"Content-Type: application/json\"</span> \\\n  -d <span class=\"s\">'{\n    \"amount\": 289000,\n    \"currency\": \"PYG\",\n    \"reference\": \"PED-10432\",\n    \"customer\": { \"name\": \"Sofía Ayala\", \"email\": \"sofia.ayala@gmail.com\" }\n  }'</span>",
         "Node.js": "<span class=\"k\">const</span> res = <span class=\"k\">await</span> fetch(<span class=\"s\">\"" + base + "/orders\"</span>, {\n  method: <span class=\"s\">\"POST\"</span>,\n  headers: {\n    Authorization: <span class=\"s\">`Bearer ${process.env.PAYNEXT_SECRET}`</span>,\n    <span class=\"s\">\"Content-Type\"</span>: <span class=\"s\">\"application/json\"</span>\n  },\n  body: JSON.stringify({ amount: 289000, currency: <span class=\"s\">\"PYG\"</span>, reference: <span class=\"s\">\"PED-10432\"</span> })\n});\n<span class=\"k\">const</span> order = <span class=\"k\">await</span> res.json();\n<span class=\"c\">// order.checkout_url → enviá a tu cliente</span>",
         PHP: "<span class=\"k\">$ch</span> = curl_init(<span class=\"s\">\"" + base + "/orders\"</span>);\ncurl_setopt_array(<span class=\"k\">$ch</span>, [\n  CURLOPT_POST =&gt; <span class=\"k\">true</span>,\n  CURLOPT_RETURNTRANSFER =&gt; <span class=\"k\">true</span>,\n  CURLOPT_HTTPHEADER =&gt; [\n    <span class=\"s\">\"Authorization: Bearer \"</span> . getenv(<span class=\"s\">\"PAYNEXT_SECRET\"</span>),\n    <span class=\"s\">\"Content-Type: application/json\"</span>\n  ],\n  CURLOPT_POSTFIELDS =&gt; json_encode([<span class=\"s\">\"amount\"</span> =&gt; 289000, <span class=\"s\">\"currency\"</span> =&gt; <span class=\"s\">\"PYG\"</span>])\n]);\n<span class=\"k\">$order</span> = json_decode(curl_exec(<span class=\"k\">$ch</span>), <span class=\"k\">true</span>);"
       }) +
-      "<h3>Respuesta</h3>" + code("create-res", { JSON: "{\n  <span class=\"k\">\"id\"</span>: <span class=\"s\">\"ord_8KxQ2mVt\"</span>,\n  <span class=\"k\">\"status\"</span>: <span class=\"s\">\"pending\"</span>,\n  <span class=\"k\">\"amount\"</span>: 289000,\n  <span class=\"k\">\"currency\"</span>: <span class=\"s\">\"PYG\"</span>,\n  <span class=\"k\">\"checkout_url\"</span>: <span class=\"s\">\"https://" + D.payBase + "o/ord_8KxQ2mVt\"</span>,\n  <span class=\"k\">\"expires_at\"</span>: <span class=\"s\">\"2026-12-19T22:10:00-03:00\"</span>\n}" }) + "</section>" +
+      "<h3>Respuesta</h3>" + code("create-res", { JSON: "{\n  <span class=\"k\">\"id\"</span>: <span class=\"s\">\"ord_10432\"</span>,\n  <span class=\"k\">\"status\"</span>: <span class=\"s\">\"pending\"</span>,\n  <span class=\"k\">\"amount\"</span>: 289000,\n  <span class=\"k\">\"currency\"</span>: <span class=\"s\">\"PYG\"</span>,\n  <span class=\"k\">\"checkout_url\"</span>: <span class=\"s\">\"" + location.origin + "/paynext/panel/checkout/?t=9f2c4b7e…\"</span>,\n  <span class=\"k\">\"expires_at\"</span>: <span class=\"s\">\"2026-12-19T22:10:00-03:00\"</span>\n}" }) + "</section>" +
+      '<section id="d-redirect"><h2>Llevar al cliente a pagar</h2><p>Redirigí al comprador a <code>checkout_url</code>. Es la página de pago de Paynext: ahí elige su banco, sube el comprobante o carga el Order ID de Binance, y ve el resultado. Si enviaste <code>return_url</code>, puede volver a tu tienda desde ahí.</p></section>' +
       '<section id="d-get"><h2>Consultar una orden</h2><div class="endpoint"><span class="verb get">GET</span>/v1/orders/{id}</div><p>Devuelve la orden con su estado actual y, si fue pagada, el bloque <code>payment</code> con el método, la referencia leída y la hora de verificación.</p></section>' +
       '<section id="d-status"><h2>Estados</h2><ul class="params">' +
       "<li><div><code>pending</code></div><span>Creada, esperando el pago.</span></li>" +
@@ -1164,7 +1167,7 @@
       "<li><div><code>rejected</code></div><span>Comprobante duplicado o pago inexistente.</span></li>" +
       "<li><div><code>expired</code></div><span>Venció sin recibir pago.</span></li></ul></section>" +
       '<section id="d-webhooks"><h2>Webhooks</h2><p>Configurá la URL en <a href="#/webhook">Webhook</a>. Enviamos un <code>POST</code> con JSON por cada evento suscripto y reintentamos hasta tres veces si no respondés con un código 2xx en 10 segundos.</p>' +
-      code("wh", { JSON: "{\n  <span class=\"k\">\"id\"</span>: <span class=\"s\">\"evt_91240\"</span>,\n  <span class=\"k\">\"type\"</span>: <span class=\"s\">\"order.verified\"</span>,\n  <span class=\"k\">\"created_at\"</span>: <span class=\"s\">\"2026-12-19T21:36:12-03:00\"</span>,\n  <span class=\"k\">\"data\"</span>: {\n    <span class=\"k\">\"order_id\"</span>: <span class=\"s\">\"ord_8KxQ2mVt\"</span>,\n    <span class=\"k\">\"reference\"</span>: <span class=\"s\">\"PED-10432\"</span>,\n    <span class=\"k\">\"amount\"</span>: 289000,\n    <span class=\"k\">\"currency\"</span>: <span class=\"s\">\"PYG\"</span>,\n    <span class=\"k\">\"payment\"</span>: { <span class=\"k\">\"method\"</span>: <span class=\"s\">\"transfer\"</span>, <span class=\"k\">\"bank_reference\"</span>: <span class=\"s\">\"48213907\"</span> }\n  }\n}" }) + "</section>" +
+      code("wh", { JSON: "{\n  <span class=\"k\">\"id\"</span>: <span class=\"s\">\"evt_91240\"</span>,\n  <span class=\"k\">\"type\"</span>: <span class=\"s\">\"order.verified\"</span>,\n  <span class=\"k\">\"created_at\"</span>: <span class=\"s\">\"2026-12-19T21:36:12-03:00\"</span>,\n  <span class=\"k\">\"data\"</span>: {\n    <span class=\"k\">\"order_id\"</span>: <span class=\"s\">\"ord_10432\"</span>,\n    <span class=\"k\">\"reference\"</span>: <span class=\"s\">\"PED-10432\"</span>,\n    <span class=\"k\">\"amount\"</span>: 289000,\n    <span class=\"k\">\"currency\"</span>: <span class=\"s\">\"PYG\"</span>,\n    <span class=\"k\">\"payment\"</span>: { <span class=\"k\">\"method\"</span>: <span class=\"s\">\"transfer\"</span>, <span class=\"k\">\"bank_reference\"</span>: <span class=\"s\">\"48213907\"</span> }\n  }\n}" }) + "</section>" +
       '<section id="d-signature"><h2>Firma</h2><p>Cada envío incluye el encabezado <code>Paynext-Signature</code>: un HMAC-SHA256 del cuerpo crudo con tu secreto de webhook. Comparalo antes de procesar el evento.</p>' +
       code("sig", { "Node.js": "<span class=\"k\">import</span> crypto <span class=\"k\">from</span> <span class=\"s\">\"node:crypto\"</span>;\n\n<span class=\"k\">const</span> expected = crypto\n  .createHmac(<span class=\"s\">\"sha256\"</span>, process.env.PAYNEXT_WEBHOOK_SECRET)\n  .update(rawBody)\n  .digest(<span class=\"s\">\"hex\"</span>);\n\n<span class=\"k\">if</span> (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {\n  <span class=\"k\">return</span> res.status(401).end();\n}" }) + "</section>" +
       '<section id="d-errors"><h2>Errores</h2><ul class="params">' +

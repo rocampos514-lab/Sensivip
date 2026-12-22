@@ -73,7 +73,7 @@
     return {
       id: "ORD-" + o.number, uuid: o.id, createdAt: o.created_at, customer: o.customer_name, email: o.customer_email,
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
-      method: o.method, status: o.status, reference: o.reference, fromBank: o.from_bank, verifySeconds: verifySeconds,
+      method: o.method, status: o.status, reference: o.reference, merchantRef: o.merchant_reference || "", fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
       reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
     };

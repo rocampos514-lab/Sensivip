@@ -9,6 +9,7 @@ import time
 
 import imap_poller
 import notifier
+import webhooks
 from supabase_store import Store, StoreError
 
 log = logging.getLogger("paynext.worker")
@@ -77,6 +78,16 @@ def notify_loop(store: Store, token: str, done: threading.Event):
         done.wait(4)
 
 
+def webhook_loop(store: Store, done: threading.Event):
+    """Entrega los webhooks de los comercios (con reintentos que decide la base)."""
+    while not done.is_set():
+        try:
+            webhooks.flush(store)
+        except StoreError as e:
+            log.warning("webhooks: %s", e)
+        done.wait(3)
+
+
 def main():
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(name)s %(levelname)s %(message)s")
     store = Store(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
@@ -84,6 +95,7 @@ def main():
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     signal.signal(signal.SIGINT, lambda *_: done.set())
+    threading.Thread(target=webhook_loop, args=(store, done), daemon=True, name="webhooks").start()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if token:
         threading.Thread(target=notify_loop, args=(store, token, done), daemon=True, name="notifier").start()

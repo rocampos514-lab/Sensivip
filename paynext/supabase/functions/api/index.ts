@@ -1,0 +1,169 @@
+// API pública para tiendas online. Autenticación con la clave secreta del comercio (Authorization: Bearer pn_sec_…).
+// Base: https://<proyecto>.supabase.co/functions/v1/api/v1   (luego api.paynext.com.py/v1)
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const CHECKOUT = Deno.env.get("CHECKOUT_BASE") ?? "https://golden-flan-a18bb6.netlify.app/paynext/panel/checkout/";
+
+class ApiError extends Error {
+  constructor(public status: number, public type: string, message: string, public param?: string) { super(message); }
+}
+
+const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra } });
+
+const KEY = /^pn_sec_[a-f0-9]{64}$/;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const ORDER_ID = /^ord_(\d{1,12})$/;
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function authenticate(req: Request): Promise<string> {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
+  if (!m || !KEY.test(m[1])) throw new ApiError(401, "unauthorized", "Clave ausente o inválida.");
+  const { data } = await db.rpc("engine_api_auth", { p_hash: "\\x" + await sha256Hex(m[1]) });
+  if (!data) throw new ApiError(401, "unauthorized", "Clave ausente, revocada o inválida.");
+  if (data.limited) throw new ApiError(429, "rate_limited", "Demasiadas solicitudes. Límite: 60 por minuto.");
+  if (!data.active) throw new ApiError(403, "merchant_inactive", "El comercio no puede operar en este momento.");
+  return data.merchant_id as string;
+}
+
+const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token";
+
+// deno-lint-ignore no-explicit-any
+function shape(o: any) {
+  const out: Record<string, unknown> = {
+    id: "ord_" + o.number, status: o.status, amount: Number(o.amount), currency: o.currency, method: o.method,
+    reference: o.merchant_reference || null,
+    customer: { name: o.customer_name || null, email: o.customer_email || null },
+    created_at: o.created_at, expires_at: o.expires_at,
+  };
+  if (o.status === "pending") out.checkout_url = CHECKOUT + "?t=" + o.public_token;
+  if (o.status === "verified" || o.status === "review") {
+    out.payment = { method: o.method, bank_reference: o.reference || null, verified_at: o.verified_at };
+  }
+  return out;
+}
+
+function validReturnUrl(v: unknown): string | null {
+  if (v == null || v === "") return null;
+  if (typeof v !== "string" || v.length > 500) throw new ApiError(400, "invalid_request", "return_url no es válida.", "return_url");
+  let u: URL;
+  try { u = new URL(v); } catch { throw new ApiError(400, "invalid_request", "return_url no es una URL válida.", "return_url"); }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new ApiError(400, "invalid_request", "return_url debe usar https.", "return_url");
+  if (u.username || u.password) throw new ApiError(400, "invalid_request", "return_url no puede incluir credenciales.", "return_url");
+  return u.toString();
+}
+
+async function createOrder(merchantId: string, body: Record<string, unknown>) {
+  const currency = body.currency;
+  if (currency !== "PYG" && currency !== "USD") throw new ApiError(400, "invalid_request", "currency debe ser PYG o USD.", "currency");
+  const amount = typeof body.amount === "string" && /^\d+(\.\d{1,2})?$/.test(body.amount) ? Number(body.amount) : body.amount;
+  if (typeof amount !== "number" || !Number.isFinite(amount)) throw new ApiError(400, "invalid_request", "amount debe ser un número.", "amount");
+  if (currency === "PYG" && (!Number.isInteger(amount) || amount < 1000 || amount > 500_000_000)) throw new ApiError(400, "invalid_request", "En guaraníes el monto es entero, entre 1.000 y 500.000.000.", "amount");
+  if (currency === "USD" && (amount < 1 || amount > 100_000 || Math.round(amount * 100) !== amount * 100)) throw new ApiError(400, "invalid_request", "En dólares el monto va de 1 a 100.000, con hasta dos decimales.", "amount");
+  const method = currency === "PYG" ? "transfer" : "binance";
+  if (body.methods !== undefined) {
+    if (!Array.isArray(body.methods) || !body.methods.every((m) => m === "transfer" || m === "binance")) throw new ApiError(400, "invalid_request", "methods solo admite transfer y binance.", "methods");
+    if (!body.methods.includes(method)) throw new ApiError(400, "invalid_request", `Con ${currency} el método es ${method}; no está en methods.`, "methods");
+  }
+  const reference = body.reference == null ? "" : body.reference;
+  if (typeof reference !== "string" || reference.length > 64 || /[\u0000-\u001f]/.test(reference)) throw new ApiError(400, "invalid_request", "reference debe ser texto de hasta 64 caracteres.", "reference");
+  const cust = (body.customer ?? {}) as Record<string, unknown>;
+  if (typeof cust !== "object" || Array.isArray(cust)) throw new ApiError(400, "invalid_request", "customer debe ser un objeto.", "customer");
+  const cname = cust.name == null ? "" : cust.name, cemail = cust.email == null ? "" : cust.email;
+  if (typeof cname !== "string" || cname.length > 80) throw new ApiError(400, "invalid_request", "customer.name es inválido.", "customer.name");
+  if (typeof cemail !== "string" || (cemail && !EMAIL.test(cemail))) throw new ApiError(400, "invalid_request", "customer.email es inválido.", "customer.email");
+  let expiresIn: number | null = null;
+  if (body.expires_in !== undefined) {
+    expiresIn = Number(body.expires_in);
+    if (!Number.isInteger(expiresIn) || expiresIn < 5 || expiresIn > 1440) throw new ApiError(400, "invalid_request", "expires_in va de 5 a 1440 minutos.", "expires_in");
+  }
+  const returnUrl = validReturnUrl(body.return_url);
+
+  const { data: m } = await db.from("merchants").select("accepts_binance").eq("id", merchantId).maybeSingle();
+  if (method === "binance") {
+    const { data: bn } = await db.from("binance_accounts").select("id").eq("merchant_id", merchantId).maybeSingle();
+    const { data: cred } = await db.from("merchant_credentials").select("status").eq("merchant_id", merchantId).eq("kind", "binance").maybeSingle();
+    if (!m?.accepts_binance || !bn || !cred || cred.status === "failed") throw new ApiError(400, "method_unavailable", "Tu comercio no tiene Binance Pay habilitado.", "currency");
+  }
+  if (reference) {
+    const { data: dup } = await db.from("orders").select("number").eq("merchant_id", merchantId).eq("merchant_reference", reference).eq("status", "pending").gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (dup) throw new ApiError(409, "reference_in_use", `Ya existe una orden abierta con esa reference: ord_${dup.number}.`, "reference");
+  }
+
+  const { data: created, error } = await db.rpc("engine_create_order", {
+    p_merchant: merchantId, p_method: method, p_amount: amount, p_currency: currency,
+    p_product_name: reference ? `Pedido ${reference}` : "Pago", p_customer_name: cname, p_customer_email: cemail,
+  });
+  if (error) {
+    const code = /quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0];
+    if (code === "quota_exceeded") throw new ApiError(403, "quota_exceeded", "Alcanzaste el límite de verificaciones de tu plan este mes.");
+    if (code === "method_unavailable") throw new ApiError(400, "method_unavailable", "Tu comercio no puede cobrar con ese método.", "currency");
+    if (code === "merchant_inactive") throw new ApiError(403, "merchant_inactive", "El comercio no puede operar en este momento.");
+    console.error("api create", error.message);
+    throw new ApiError(500, "server_error", "No pudimos crear la orden.");
+  }
+  const patch: Record<string, unknown> = { origin: "api", return_url: returnUrl, merchant_reference: reference };
+  if (expiresIn) patch.expires_at = new Date(Date.now() + expiresIn * 60_000).toISOString();
+  const { error: upErr } = await db.from("orders").update(patch).eq("id", created.id);
+  if (upErr) {
+    await db.from("orders").update({ status: "expired" }).eq("id", created.id);
+    if (upErr.code === "23505") throw new ApiError(409, "reference_in_use", "Ya existe una orden abierta con esa reference.", "reference");
+    console.error("api patch", upErr.message);
+    throw new ApiError(500, "server_error", "No pudimos crear la orden.");
+  }
+  const { data: o } = await db.from("orders").select(COLS).eq("id", created.id).single();
+  return shape(o);
+}
+
+async function handle(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^\/(functions\/v1\/)?api/, "").replace(/\/+$/, "");
+  const merchantId = await authenticate(req);
+
+  if (path === "/v1/orders" && req.method === "POST") {
+    const raw = await req.text();
+    if (raw.length > 8000) throw new ApiError(400, "invalid_request", "El cuerpo es demasiado grande.");
+    let body: unknown;
+    try { body = JSON.parse(raw); } catch { throw new ApiError(400, "invalid_request", "El cuerpo debe ser JSON válido."); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_request", "El cuerpo debe ser un objeto JSON.");
+    return json(201, await createOrder(merchantId, body as Record<string, unknown>));
+  }
+  if (path === "/v1/orders" && req.method === "GET") {
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 20));
+    let q = db.from("orders").select(COLS).eq("merchant_id", merchantId).order("created_at", { ascending: false }).limit(limit);
+    const st = url.searchParams.get("status");
+    if (st && ["pending", "review", "verified", "rejected", "expired"].includes(st)) q = q.eq("status", st);
+    const ref = url.searchParams.get("reference");
+    if (ref) q = q.eq("merchant_reference", ref.slice(0, 64));
+    const { data } = await q;
+    return json(200, { data: (data ?? []).map(shape) });
+  }
+  const one = /^\/v1\/orders\/([^/]+)$/.exec(path);
+  if (one && req.method === "GET") {
+    const id = ORDER_ID.exec(one[1]);
+    if (!id) throw new ApiError(404, "not_found", "La orden no existe.");
+    const { data: o } = await db.from("orders").select(COLS).eq("merchant_id", merchantId).eq("number", Number(id[1])).maybeSingle();
+    if (!o) throw new ApiError(404, "not_found", "La orden no existe.");
+    return json(200, shape(o));
+  }
+  if (path.startsWith("/v1/")) throw new ApiError(path.startsWith("/v1/orders") ? 405 : 404, "not_found", "Ruta o método no disponible.");
+  throw new ApiError(404, "not_found", "Ruta no encontrada.");
+}
+
+Deno.serve(async (req) => {
+  try {
+    return await handle(req);
+  } catch (e) {
+    if (e instanceof ApiError) {
+      return json(e.status, { error: { type: e.type, message: e.message, ...(e.param ? { param: e.param } : {}) } }, e.status === 429 ? { "Retry-After": "30" } : {});
+    }
+    console.error("api", e instanceof Error ? e.message : "error");
+    return json(500, { error: { type: "server_error", message: "Error interno. Intentá de nuevo." } });
+  }
+});

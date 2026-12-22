@@ -100,8 +100,12 @@ async function callerMerchant(req: Request) {
 async function view(token: string) {
   const { data, error } = await db.rpc("engine_order_view", { p_token: token });
   if (error || !data) throw new Fail("order_not_found", 404);
-  const { data: po } = await db.from("orders").select("plan_id").eq("public_token", token).maybeSingle();
+  const { data: po } = await db.from("orders").select("plan_id, origin, return_url, merchant_reference, number").eq("public_token", token).maybeSingle();
   data.plan = !!po?.plan_id;
+  data.origin = po?.origin ?? "link";
+  data.return_url = po?.origin === "api" ? po.return_url : null;
+  data.order_id = po ? "ord_" + po.number : null;
+  data.merchant_reference = po?.merchant_reference ?? "";
   data.icons = await platformIcons();
   if (data.plan) data.merchant = { name: "Paynext", logo: null };
   else data.merchant.logo = publicUrl("logos", data.merchant.logo);

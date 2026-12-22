@@ -6,6 +6,21 @@
   const params = new URLSearchParams(location.search);
   const MSLUG = params.get("m"), LSLUG = params.get("l"), TOKEN_Q = params.get("t");
   let PLAN = false; // pago del plan de un comercio dentro de Paynext
+  let RETURN = null; // órdenes creadas por API: URL a la que vuelve el comprador
+  function returnUrl(status) {
+    if (!RETURN || !O) return null;
+    try {
+      const u = new URL(RETURN);
+      u.searchParams.set("order_id", O.order_id || "");
+      u.searchParams.set("status", status);
+      if (O.merchant_reference) u.searchParams.set("reference", O.merchant_reference);
+      return u.toString();
+    } catch (e) { return null; }
+  }
+  const backToShop = function (status, primary) {
+    const u = returnUrl(status);
+    return u ? '<div class="co-actions"><a class="btn ' + (primary === false ? "btn-ghost" : "btn-primary") + '" href="' + esc(u) + '">Volver al comercio</a></div>' : "";
+  };
   const stage = document.querySelector("[data-stage]");
   const $ = function (s, r) { return (r || document).querySelector(s); };
   const $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -60,6 +75,7 @@
 
   function setOrder(o) {
     O = o; total = Number(o.amount);
+    RETURN = o.origin === "api" && o.return_url ? o.return_url : null;
     $("[data-order-ref]").textContent = "Orden " + o.number;
     $("[data-total]").innerHTML = moneyHTML(total, o.currency);
     $("[data-items]").innerHTML = "<li><span>" + esc(o.product_name || "Pago") + '</span><span class="num">' + money(total, o.currency) + '</span></li><li class="total"><span>Total</span><span class="num">' + money(total, o.currency) + "</span></li>";
@@ -101,7 +117,7 @@
     $(".co").classList.remove("is-loading");
     progress(step);
     $(".co").classList.toggle("is-final", step === "done" || step === "cancelled" || step === "verify");
-    $("[data-leave]").hidden = true; // «Volver al comercio» solo existe en órdenes creadas por API
+    $("[data-leave]").hidden = !(RETURN && step !== "done" && step !== "cancelled"); // «Volver al comercio» solo existe en órdenes creadas por API
     stage.innerHTML = '<section class="co-step">' + html + "</section>";
     $$("[data-back]", stage).forEach(function (b) { b.addEventListener("click", function () { steps[b.dataset.back](); }); });
     if (mount) mount(stage);
@@ -435,9 +451,10 @@
     render("cancelled",
       '<div class="co-done"><div class="co-check bad">' + ICON.cross + "</div><h1>No encontramos tu pago</h1>" +
       '<p class="lede">No recibimos el aviso de Solar Banco por ' + money(total, O.currency) + ". Si ya transferiste, avisale a " + esc($("[data-merchant-name]").textContent) + " con tu comprobante.</p>" +
-      '<div class="co-actions"><button class="btn btn-primary" type="button" data-restart>Volver al inicio</button></div>' +
+      (RETURN ? backToShop("failed") : '<div class="co-actions"><button class="btn btn-primary" type="button" data-restart>Volver al inicio</button></div>') +
       '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + "</p></div>",
       function (root) {
+        if (!$("[data-restart]", root)) return;
         $("[data-restart]", root).addEventListener("click", function () {
           orderToken = null; O = null; total = 0;
           state.picked = null; state.thumb = null; state.error = ""; state.entity = null;
@@ -494,20 +511,20 @@
       '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="co-ticket-foot"><img src="../../assets/img/logo-mark.svg" alt="" width="9" height="11">Verificado por paynext · Orden ' + esc(O.number) + "</div></article>" +
-      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>");
+      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : RETURN ? backToShop("verified") : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>");
   };
 
   steps.review = function () {
     clearInterval(timerId);
     render("done",
       '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente y te avisa a " + esc(state.email) + ". No hace falta que vuelvas a pagar.</p>" +
-      '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, O.currency) + "</p></div>");
+      backToShop("review") + '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, O.currency) + "</p></div>");
   };
 
   function expired() {
     clearInterval(timerId);
     render("cancelled",
-      '<div class="co-done"><h1>La orden venció</h1><p class="lede">Pasó el tiempo para completar el pago y no recibimos tu transferencia. Si ya transferiste, no vuelvas a pagar: avisale al comercio con tu comprobante.</p>' + (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Volver al panel</a></div>' : "") + "</div>");
+      '<div class="co-done"><h1>La orden venció</h1><p class="lede">Pasó el tiempo para completar el pago y no recibimos tu transferencia. Si ya transferiste, no vuelvas a pagar: avisale al comercio con tu comprobante.</p>' + backToShop("expired") + (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Volver al panel</a></div>' : "") + "</div>");
   }
 
   /* ---------- Volver al comercio ---------- */
@@ -519,6 +536,8 @@
     leaveModal.hidden = true;
     clearInterval(timerId); stopPoll();
     const done = function () {
+      const u = returnUrl("cancelled");
+      if (u) { location.href = u; return; }
       render("cancelled", '<div class="co-done"><h1>Orden cancelada</h1><p class="lede">No se realizó ningún cobro. Ya podés cerrar esta página.</p></div>');
     };
     if (orderToken) api({ action: "cancel", token: orderToken }).then(done, done); else done();

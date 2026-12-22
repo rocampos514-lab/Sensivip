@@ -105,3 +105,9 @@ class Store:
 
     def purge_notifications(self) -> None:
         self._call("POST", "/rpc/engine_notifications_purge", {})
+
+    def pending_webhooks(self, limit: int = 20) -> list[dict]:
+        return self._call("POST", "/rpc/engine_webhooks_pending", {"p_limit": limit}) or []
+
+    def webhook_done(self, delivery_id: str, status: int, ms: int, error: str | None = None) -> None:
+        self._call("POST", "/rpc/engine_webhook_done", {"p_id": delivery_id, "p_status": status, "p_ms": ms, "p_error": error})
