@@ -179,11 +179,11 @@
   var stage = document.querySelector("[data-stage]");
   if (stage) {
     var payments = [
-      { method: "bank_transfer", amount: "1250.00", reference: "pedido-10482" },
+      { method: "bank_transfer", amount: "289000", reference: "pedido-10482" },
       { method: "binance_pay", amount: "85.00", reference: "pedido-10483" },
-      { method: "bank_transfer", amount: "320.00", reference: "pedido-10484" },
+      { method: "bank_transfer", amount: "150000", reference: "pedido-10484" },
       { method: "binance_pay", amount: "42.50", reference: "pedido-10485" },
-      { method: "bank_transfer", amount: "4800.00", reference: "pedido-10486" },
+      { method: "bank_transfer", amount: "480000", reference: "pedido-10486" },
       { method: "binance_pay", amount: "150.00", reference: "pedido-10487" }
     ];
     var stack = stage.querySelector("[data-stack]");
@@ -207,7 +207,7 @@
       el.innerHTML =
         '<span class="note-icon' + (bank ? "" : " note-icon-alt") + '">' + icons[p.method] + "</span>" +
         '<span class="note-body"><span class="note-title">' +
-        (bank ? "Transferencia de " + formatAmount(p.amount) : "Binance Pay de " + formatAmount(p.amount) + " USDT") +
+        (bank ? "Transferencia de Gs. " + formatAmount(p.amount).replace(",00", "") : "Binance Pay de " + formatAmount(p.amount) + " USDT") +
         '</span><span class="note-chip">' +
         (bank ? "Coincide con el aviso del banco" : "Order ID encontrado") +
         "</span></span>";
@@ -254,7 +254,7 @@
         for (;;) {
           await gate();
           var p = payments[idx];
-          await type(fields.method, p.method);
+          await type(fields.method, p.method === "bank_transfer" ? "transfer" : "binance");
           await type(fields.amount, p.amount);
           await type(fields.reference, p.reference);
           await sleep(250);

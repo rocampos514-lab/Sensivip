@@ -28,7 +28,27 @@ async function authenticate(req: Request): Promise<string> {
   if (!data) throw new ApiError(401, "unauthorized", "Clave ausente, revocada o inválida.");
   if (data.limited) throw new ApiError(429, "rate_limited", "Demasiadas solicitudes. Límite: 60 por minuto.");
   if (!data.active) throw new ApiError(403, "merchant_inactive", "El comercio no puede operar en este momento.");
+  await checkIp(req, data.merchant_id as string);
   return data.merchant_id as string;
+}
+
+// Misma dirección escrita de distintas formas (IPv6) se compara igual.
+function canonicalIp(ip: string): string {
+  const s = ip.trim().toLowerCase();
+  if (!s.includes(":")) return s;
+  try { return new URL(`http://[${s}]`).hostname.slice(1, -1); } catch { return s; }
+}
+
+/** Lista de IP permitidas del panel. Vacía = cualquiera. cf-connecting-ip la fija la red de Supabase (el cliente no puede falsearla). */
+async function checkIp(req: Request, merchantId: string) {
+  const { data, error } = await db.from("merchants").select("ip_allowlist").eq("id", merchantId).single();
+  if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
+  const list = (data.ip_allowlist ?? []) as string[];
+  if (!list.length) return;
+  const ip = canonicalIp(req.headers.get("cf-connecting-ip") ?? "");
+  if (!ip || !list.some((x) => canonicalIp(x) === ip)) {
+    throw new ApiError(403, "ip_not_allowed", ip ? `La IP ${ip} no está en la lista de IP permitidas.` : "No pudimos comprobar tu IP. Vaciá la lista de IP permitidas o contactanos.");
+  }
 }
 
 const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token";

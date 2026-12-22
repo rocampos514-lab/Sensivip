@@ -192,6 +192,12 @@
     account: function (v) { return /^\d{6,20}$/.test(v.replace(/[\s-]/g, "")) || "Entre 6 y 20 dígitos."; },
     slug: function (v) { return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) || "Solo minúsculas, números y guiones."; },
     ipv4: function (v) { return /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(v.trim()) || "Ingresá una IPv4 válida."; },
+    ip: function (v) {
+      const s = v.trim();
+      if (RULES.ipv4(s) === true) return true;
+      try { if (s.indexOf(":") >= 0 && /^[0-9a-f:.]+$/i.test(s)) { new URL("http://[" + s + "]"); return true; } } catch (e) { /* no es IPv6 */ }
+      return "Ingresá una dirección IP válida.";
+    },
     telegram: function (v) { return !v || /^@[A-Za-z0-9_]{5,32}$/.test(v) || "Usuario de Telegram, por ejemplo @comercio_py."; },
     minutes: function (v) { const n = Number(v); return (/^\d+$/.test(v) && n >= 5 && n <= 1440) || "Entre 5 y 1440 minutos."; },
     password: function (v) { return v.length >= 10 || "Mínimo 10 caracteres."; },
@@ -1084,7 +1090,7 @@
       '<div class="key-row"><div><h3>Clave secreta</h3><p data-sk-note></p></div><div class="key-box"><code data-sk></code><button class="copy-btn" type="button" data-copy-key="sk" aria-label="Copiar clave secreta" hidden>' + ICON.copy + '</button></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-roll>' + ICON.refresh + '<span data-roll-label></span></button></div></section>' +
       '<section class="sheet"><div class="sheet-head"><h2>IP permitidas</h2><span class="muted" style="font-size:13px">Si la lista está vacía se aceptan solicitudes desde cualquier IP.</span></div><ul class="ip-list" data-ips></ul>' +
-      '<form class="ip-add" novalidate data-ip-form>' + field({ name: "ip", label: '<span class="sr-only">Nueva IP</span>', rules: "required ipv4", placeholder: "Ej.: 181.124.32.18" }).replace('<div class="field">', '<div class="field" style="flex:1">') +
+      '<form class="ip-add" novalidate data-ip-form>' + field({ name: "ip", label: '<span class="sr-only">Nueva IP</span>', rules: "required ip", placeholder: "Ej.: 181.124.32.18" }).replace('<div class="field">', '<div class="field" style="flex:1">') +
       '<button class="btn btn-ghost btn-sm" type="submit" style="height:42px;align-self:flex-end">Agregar</button></form></section>';
     const drawKey = function () {
       $("[data-sk]").textContent = k.secret || k.hint || "Todavía no generaste una clave";

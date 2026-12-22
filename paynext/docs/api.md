@@ -33,6 +33,8 @@ Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app
 
 El límite es de 60 solicitudes por minuto por comercio.
 
+En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu servidor. Si la lista está vacía se aceptan solicitudes desde cualquier IP. Si tu servidor sale por IPv6, agregá también esa dirección.
+
 ## Crear una orden
 
 `POST /orders` con cuerpo JSON. Responde `201` con la orden.
@@ -237,6 +239,7 @@ Todos los errores tienen esta forma. `param` indica el campo cuando corresponde.
 | 400 | `method_unavailable` | Tu comercio no tiene habilitado ese medio de pago. |
 | 401 | `unauthorized` | Clave ausente, inválida o revocada. |
 | 403 | `merchant_inactive` | El comercio está en revisión, en pausa o suspendido. |
+| 403 | `ip_not_allowed` | La solicitud llegó desde una IP que no está en tu lista. El mensaje indica cuál. |
 | 403 | `quota_exceeded` | Alcanzaste las verificaciones de tu plan en el mes. |
 | 404 | `not_found` | La orden o la ruta no existe. |
 | 405 | `not_found` | Método HTTP no disponible en esa ruta. |

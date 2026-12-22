@@ -143,8 +143,8 @@
           </div>
           <div class="stage-code" aria-hidden="true">
 <pre><span class="ln">1</span>{
-<span class="ln">2</span>  <span class="c-p">"method"</span>: <span class="c-s">"<span data-k="method">bank_transfer</span>"</span>,
-<span class="ln">3</span>  <span class="c-p">"amount"</span>: <span class="c-n">"<span data-k="amount">1250.00</span>"</span>,
+<span class="ln">2</span>  <span class="c-p">"method"</span>: <span class="c-s">"<span data-k="method">transfer</span>"</span>,
+<span class="ln">3</span>  <span class="c-p">"amount"</span>: <span class="c-n"><span data-k="amount">289000</span></span>,
 <span class="ln">4</span>  <span class="c-p">"reference"</span>: <span class="c-s">"<span data-k="reference">pedido-10482</span>"</span>
 <span class="ln">5</span>}</pre>
           </div>
@@ -152,7 +152,7 @@
           <div class="stage-stack" data-stack aria-hidden="true">
             <div class="note glass" data-pos="1">
               <span class="note-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></span>
-              <span class="note-body"><span class="note-title">Transferencia de 320,00</span><span class="note-chip">Coincide con el aviso del banco</span></span>
+              <span class="note-body"><span class="note-title">Transferencia de Gs. 150.000</span><span class="note-chip">Coincide con el aviso del banco</span></span>
             </div>
             <div class="note glass" data-pos="0">
               <span class="note-icon note-icon-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></span>
@@ -204,7 +204,7 @@
                 </tbody>
               </table>
               <footer class="ledger-foot">
-                <span class="mono">payment.approved</span>
+                <span class="mono">order.verified</span>
                 <span>Webhook entregado a tu sitio</span>
               </footer>
         </figure>
@@ -251,7 +251,7 @@
                 </tbody>
               </table>
               <footer class="ledger-foot">
-                <span class="mono">payment.approved</span>
+                <span class="mono">order.verified</span>
                 <span>Webhook entregado a tu sitio</span>
               </footer>
             </figure>
@@ -350,8 +350,8 @@
           <h2 id="dev-title">Conecta tu tienda con una API y un webhook.</h2>
           <p>Crea un cobro desde tu backend, muestra el checkout y espera la notificación. Cuando Paynext confirma el pago, tu sitio recibe un evento firmado y puede entregar el pedido sin intervención manual.</p>
           <ul class="dev-list">
-            <li><span class="mono">POST /v1/payments</span> crea el cobro con monto, método y referencia de tu pedido.</li>
-            <li><span class="mono">payment.approved</span> y <span class="mono">payment.rejected</span> llegan a la URL que configures.</li>
+            <li><span class="mono">POST /v1/orders</span> crea la orden con el monto, el medio de pago y tu número de pedido.</li>
+            <li><span class="mono">order.verified</span> y <span class="mono">order.rejected</span> llegan a la URL que configures.</li>
             <li>Cada evento incluye una firma para validar que proviene de Paynext.</li>
           </ul>
           <p class="dev-note">Las claves de API y la URL del webhook se gestionan desde tu panel de comercio.</p>
@@ -360,29 +360,31 @@
         <div class="dev-visual">
         <div class="code" data-code>
           <div class="code-tabs" role="tablist" aria-label="Integración">
-            <button role="tab" id="code-tab-req" aria-controls="code-req" aria-selected="true" data-code-tab>Crear cobro</button>
+            <button role="tab" id="code-tab-req" aria-controls="code-req" aria-selected="true" data-code-tab>Crear orden</button>
             <button role="tab" id="code-tab-hook" aria-controls="code-hook" aria-selected="false" tabindex="-1" data-code-tab>Webhook</button>
             <button class="code-copy" type="button" data-copy>Copiar</button>
           </div>
-<pre class="code-body" role="tabpanel" id="code-req" aria-labelledby="code-tab-req"><code><span class="c-k">curl</span> https://api.paynext.com/v1/payments \
+<pre class="code-body" role="tabpanel" id="code-req" aria-labelledby="code-tab-req"><code><span class="c-k">curl</span> https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
   -H <span class="c-s">"Authorization: Bearer $PAYNEXT_SECRET_KEY"</span> \
   -H <span class="c-s">"Content-Type: application/json"</span> \
   -d <span class="c-s">'{
-    "amount": "1250.00",
-    "method": "bank_transfer",
-    "reference": "pedido-10482",
-    "webhook_url": "https://tutienda.com/webhooks/paynext"
+    "method": "transfer",
+    "amount": 289000,
+    "reference": "pedido-10482"
   }'</span></code></pre>
 <pre class="code-body" role="tabpanel" id="code-hook" aria-labelledby="code-tab-hook" hidden><code><span class="c-c">POST /webhooks/paynext</span>
-<span class="c-c">Paynext-Signature: t=1766154720,v1=5f1c…e9a2</span>
+<span class="c-c">Paynext-Signature: 5f1c…e9a2</span>
 
 {
-  <span class="c-p">"event"</span>: <span class="c-s">"payment.approved"</span>,
-  <span class="c-p">"payment_id"</span>: <span class="c-s">"pn_48213"</span>,
-  <span class="c-p">"reference"</span>: <span class="c-s">"pedido-10482"</span>,
-  <span class="c-p">"method"</span>: <span class="c-s">"bank_transfer"</span>,
-  <span class="c-p">"amount"</span>: <span class="c-s">"1250.00"</span>,
-  <span class="c-p">"verified_at"</span>: <span class="c-s">"2026-12-18T14:33:05Z"</span>
+  <span class="c-p">"id"</span>: <span class="c-s">"evt_6f1c2a9b…"</span>,
+  <span class="c-p">"type"</span>: <span class="c-s">"order.verified"</span>,
+  <span class="c-p">"data"</span>: {
+    <span class="c-p">"order_id"</span>: <span class="c-s">"ord_10482"</span>,
+    <span class="c-p">"status"</span>: <span class="c-s">"verified"</span>,
+    <span class="c-p">"reference"</span>: <span class="c-s">"pedido-10482"</span>,
+    <span class="c-p">"amount"</span>: <span class="c-n">289000</span>,
+    <span class="c-p">"currency"</span>: <span class="c-s">"PYG"</span>
+  }
 }</code></pre>
         </div>
         <div class="events" data-events aria-label="Eventos de un cobro">
@@ -391,10 +393,10 @@
             <span class="mono" data-ev-ref>pedido-10482</span>
           </header>
           <ol class="events-list">
-            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">POST /v1/payments</span></span><span class="ev-code">201</span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">POST /v1/orders</span></span><span class="ev-code">201</span></li>
             <li data-ev><span class="ev-dot"></span><span class="ev-text" data-ev-input>Comprobante recibido</span></li>
             <li data-ev data-ev-wait><span class="ev-dot"></span><span class="ev-text" data-ev-check>Comparando con el aviso del banco</span></li>
-            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">payment.approved</span></span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">order.verified</span></span></li>
             <li data-ev><span class="ev-dot"></span><span class="ev-text">Webhook entregado a <span class="mono">tutienda.com</span></span><span class="ev-code">200</span></li>
           </ol>
         </div>
