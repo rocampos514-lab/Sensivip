@@ -517,7 +517,7 @@
   steps.review = function () {
     clearInterval(timerId);
     render("done",
-      '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente y te avisa a " + esc(state.email) + ". No hace falta que vuelvas a pagar.</p>" +
+      '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente" + (state.email ? " y te avisa a " + esc(state.email) : "") + ". No hace falta que vuelvas a pagar.</p>" +
       backToShop("review") + '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, O.currency) + "</p></div>");
   };
 
