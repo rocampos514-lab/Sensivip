@@ -74,7 +74,8 @@ async function checkBinance(apiKey: string, apiSecret: string): Promise<BinanceC
     const body = await r.json().catch(() => ({}));
     if (r.ok) {
       if (!body.enableReading) return { state: "reject", message: "La clave no tiene habilitada la lectura. Activá «Enable Reading» en Binance." };
-      const extra = body.enableWithdrawals || body.enableInternalTransfer || body.enableSpotAndMarginTrading || body.enableFutures || body.enableMargin || body.permitsUniversalTransfer;
+      const extra = body.enableWithdrawals || body.enableInternalTransfer || body.enableSpotAndMarginTrading || body.enableFutures || body.enableMargin || body.permitsUniversalTransfer ||
+        body.enableVanillaOptions || body.enablePortfolioMarginTrading || body.enableFixApiTrade;
       if (extra) return { state: "reject", message: "La clave tiene permisos de más. Creá una nueva con solo «Enable Reading»: ni retiros, ni transferencias, ni trading." };
       return { state: "ok" };
     }
