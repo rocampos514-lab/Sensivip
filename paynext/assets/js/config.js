@@ -7,5 +7,5 @@ window.PN_CONFIG = {
   supabaseUrl: "https://bvlyorbtvccfjnvdifqt.supabase.co",
   supabaseKey: "sb_publishable_TCVsKhzYRRPK3QkwBg0BTQ_LO3ybfmL",
   payDomain: "pay.paynext.com.py",
-  telegramBot: ""
+  telegramBot: "paynext_notificaciones_bot"
 };
