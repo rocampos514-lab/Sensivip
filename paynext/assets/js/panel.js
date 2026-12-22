@@ -182,7 +182,7 @@
     required: function (v) { return v.trim() !== "" || "Completá este campo."; },
     email: function (v) { return !v || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) || "Ingresá un correo válido."; },
     phone: function (v) { return !v || /^\+?[\d\s]{8,16}$/.test(v) || "Usá el formato +595 981 000 000."; },
-    ruc: function (v) { return /^\d{5,8}-\d$/.test(v.trim()) || "El RUC debe tener el formato 80012345-6."; },
+    ruc: function (v) { return /^\d{5,8}(-\d)?$/.test(v.trim()) || "Ingresá un RUC como 80012345-6 o tu cédula sin puntos."; },
     url: function (v) { return !v || /^https?:\/\/[^\s.]+\.[^\s]{2,}$/.test(v) || "Ingresá una dirección web completa."; },
     https: function (v) { return /^https:\/\/[^\s.]+\.[^\s]{2,}$/.test(v.trim()) || "La URL debe empezar con https://"; },
     positive: function (v) { return v === "" || (Number(v.replace(",", ".")) > 0) || "Ingresá un monto mayor a cero."; },
@@ -195,7 +195,7 @@
     telegram: function (v) { return !v || /^@[A-Za-z0-9_]{5,32}$/.test(v) || "Usuario de Telegram, por ejemplo @comercio_py."; },
     minutes: function (v) { const n = Number(v); return (/^\d+$/.test(v) && n >= 5 && n <= 1440) || "Entre 5 y 1440 minutos."; },
     password: function (v) { return v.length >= 10 || "Mínimo 10 caracteres."; },
-    rucopt: function (v) { return !v.trim() || /^\d{5,8}-\d$/.test(v.trim()) || "El RUC debe tener el formato 80012345-6."; },
+    rucopt: function (v) { return !v.trim() || /^\d{5,8}(-\d)?$/.test(v.trim()) || "Ingresá un RUC como 80012345-6 o tu cédula sin puntos."; },
     payid: function (v) { return /^\d{6,20}$/.test(v.trim()) || "El Pay ID tiene solo números (entre 6 y 20)."; },
     usdtol: function (v) { return /^\d+([.,]\d{1,2})?$/.test(v) || "Usá hasta dos decimales, por ejemplo 0,01."; },
     sku: function (v) { return !v || /^[A-Z0-9-]{3,20}$/.test(v) || "Mayúsculas, números y guiones."; }
@@ -572,7 +572,7 @@
     view.innerHTML =
       '<div class="page-head"><div><h1>Mi comercio</h1><p>Datos que ven tus clientes al pagar y cuentas donde recibís el dinero.</p></div></div>' +
       '<section class="sheet"><div class="merchant-head"><div class="merchant-logo" aria-hidden="true">' + esc(m.initial) + '</div><div><h2 data-merchant-name>' + esc(m.tradeName) + "</h2>" +
-      "<dl>" + (m.ruc ? "<div><dt>RUC</dt><dd>" + esc(m.ruc) + "</dd></div>" : "") + "<div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
+      "<dl>" + (m.ruc ? "<div><dt>RUC / CI</dt><dd>" + esc(m.ruc) + "</dd></div>" : "") + "<div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
       '<span class="status ' + (m.status === "paused" ? "st-off" : "st-ok") + '">' + (m.status === "paused" ? "Pausado" : "Activo") + "</span></div></section>" +
 
       '<section class="sheet"><div class="sheet-head"><h2>Cuentas de cobro</h2><button class="btn btn-ghost btn-sm" type="button" data-add-account>' + ICON.plus + "Agregar cuenta bancaria</button></div>" +
@@ -581,7 +581,7 @@
       '<section class="sheet"><div class="sheet-head"><h2>Datos del comercio</h2></div><form novalidate data-merchant-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Aparece en tus links de pago." }) +
       field({ name: "legalName", label: "Razón social", value: m.legalName }) +
-      field({ name: "ruc", label: "RUC", value: m.ruc, rules: "rucopt", attrs: ' inputmode="numeric" placeholder="80012345-6"' }) +
+      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "rucopt", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
       field({ name: "category", label: "Rubro", type: "select", value: m.category, options: ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"] }) +
       field({ name: "email", label: "Correo de contacto", type: "email", value: m.email, rules: "required email" }) +
       field({ name: "phone", label: "Teléfono", type: "tel", value: m.phone, rules: "phone" }) +
@@ -1388,7 +1388,7 @@
         const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
           m.accountStatus === "active" ? '<button class="btn-text danger" type="button" data-set="' + m.id + ':suspended">Suspender</button>' :
           m.accountStatus === "suspended" ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">Reactivar</button>' : "";
-        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
+        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC/CI " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "<small>" + credLine(m) + "</small></div></td>" +
           '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctPill(m.accountStatus) + '</td><td class="r" data-m="end">' + act + "</td></tr>";

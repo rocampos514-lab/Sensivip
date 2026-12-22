@@ -61,3 +61,10 @@
 
 .steps-help { list-style: decimal; margin: 8px 0 14px; padding-left: 20px; display: grid; gap: 6px; font-size: 14.5px; color: var(--ink-2); }
 .steps-help strong { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+
+.alta-must { display: grid; gap: 3px; margin: 0 0 24px; padding: 16px 18px; border-radius: 12px; background: var(--ink); color: #fff; }
+.alta-must strong { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.alta-must span { font-size: 14px; line-height: 1.5; color: rgba(255,255,255,.78); }
+.tutorial-link { margin-top: 6px; padding: 0; color: var(--blue); font-weight: 500; font-size: 14.5px; }
+.tutorial-link[hidden] { display: none; }
+@media (max-width: 900px) { .tutorial-link { margin-top: 14px; } }

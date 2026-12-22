@@ -32,7 +32,7 @@
   const RULES = {
     required: function (v) { return v.trim() !== "" || "Completá este campo."; },
     email: function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) || "Ingresá un correo válido."; },
-    ruc: function (v) { return !v.trim() || /^\d{5,8}-\d$/.test(v.trim()) || "El RUC debe tener el formato 80012345-6."; },
+    ruc: function (v) { return !v.trim() || /^\d{5,8}(-\d)?$/.test(v.trim()) || "Ingresá un RUC como 80012345-6 o tu cédula sin puntos."; },
     phone: function (v) { return !v.trim() || /^\+?[\d\s]{8,16}$/.test(v) || "Usá el formato +595 981 000 000."; },
     url: function (v) { return !v.trim() || /^https?:\/\/[^\s.]+\.[^\s]{2,}$/.test(v.trim()) || "Ingresá una dirección web completa."; },
     ci: function (v) { return /^\d{5,10}$/.test(v.replace(/[\s.-]/g, "")) || "Ingresá tu cédula, entre 5 y 10 dígitos."; },
@@ -94,8 +94,17 @@
       const inner = '<span class="n">' + (done ? "✓" : i + 1) + "</span><span><strong>" + s.title + "</strong><small>" + s.sub + "</small></span>";
       return '<li class="' + (cur ? "is-on" : done ? "is-done" : "") + '"' + (cur ? ' aria-current="step"' : "") + ">" + (done ? '<button type="button" data-go="' + s.n + '">' + inner + "</button>" : inner) + "</li>";
     }).join("");
+    const tut = document.querySelector("[data-tutorial]");
+    if (tut) tut.hidden = step >= 5;
     $$("[data-go]", stepsEl).forEach(function (b) { b.addEventListener("click", function () { go(+b.dataset.go); }); });
   }
+  (function () {
+    const tut = document.querySelector("[data-tutorial]");
+    if (tut) tut.addEventListener("click", function () {
+      const u = window.PN_CONFIG && window.PN_CONFIG.tutorialUrl;
+      if (u) window.open(u, "_blank", "noopener");
+    });
+  })();
   function next(from) { const list = active(); const i = list.findIndex(function (s) { return s.n === from; }); return list[Math.min(i + 1, list.length - 1)].n; }
   function prev(from) { const list = active(); const i = list.findIndex(function (s) { return s.n === from; }); return list[Math.max(i - 1, 0)].n; }
   async function advance(from) {
@@ -126,7 +135,7 @@
       '<div class="form-grid" style="padding-top:22px">' +
       field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Lo verán tus clientes al pagar." }) +
       field({ name: "legalName", label: "Razón social", value: m.legalName, hint: "Opcional" }) +
-      field({ name: "ruc", label: "RUC", value: m.ruc, rules: "ruc", hint: "Opcional", attrs: ' inputmode="numeric" placeholder="80012345-6"' }) +
+      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "ruc", hint: "Si no tenés RUC, cargá tu cédula.", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
       field({ name: "category", label: "Rubro", type: "select", value: m.category, options: ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"] }) +
       field({ name: "city", label: "Ciudad", value: m.city }) +
       field({ name: "phone", label: "Teléfono de contacto", type: "tel", value: m.phone || D.user.phone, rules: "phone", attrs: ' placeholder="+595 981 000 000"' }) +
@@ -161,7 +170,7 @@
 
   views.cobros = function () {
     const m = D.merchant, bank = D.channels.bank[0] || null, bn = D.channels.binance;
-    view.innerHTML = "<h1>¿Cómo vas a cobrar?</h1><p class=\"lede\">Elegí los métodos que vas a ofrecer y dónde recibís el dinero. Paynext nunca retiene fondos: el pago llega directo a tu cuenta.</p>" +
+    view.innerHTML = '<div class="alta-must" role="note"><strong>Necesitás una cuenta en Solar Banco</strong><span>Paynext solo recibe transferencias en Solar Banco. Sin una cuenta en Solar Banco no podés usar el servicio.</span></div>' + "<h1>¿Cómo vas a cobrar?</h1><p class=\"lede\">Elegí los métodos que vas a ofrecer y dónde recibís el dinero. Paynext nunca retiene fondos: el pago llega directo a tu cuenta.</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px">' +
       '<div class="alta-block"><div class="method-pick">' +
       '<label><input type="checkbox" name="transfer"' + (m.acceptsTransfer ? " checked" : "") + '><span><strong>Transferencia a Solar Banco</strong><small>Tus clientes transfieren desde cualquier banco de Paraguay. Necesitás una cuenta en Solar Banco.</small></span></label>' +
@@ -277,7 +286,7 @@
     const row = function (k, v) { return v ? "<dt>" + k + "</dt><dd>" + v + "</dd>" : ""; };
     view.innerHTML = "<h1>Revisá y enviá tu solicitud</h1><p class=\"lede\">Nuestro equipo valida tus datos y las conexiones con vos antes de activar los cobros. Te contactamos por teléfono o correo.</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet summary"><div class="sheet-body" style="padding:24px"><dl>' +
-      row("Comercio", esc(m.tradeName)) + row("RUC", esc(m.ruc)) + row("Contacto", esc(m.phone)) +
+      row("Comercio", esc(m.tradeName)) + row("RUC / CI", esc(m.ruc)) + row("Contacto", esc(m.phone)) +
       row("Transferencia", m.acceptsTransfer && b ? "Solar Banco · " + esc(b.type) + " ···· " + esc(b.number.slice(-4)) : "") +
       row("Correo de avisos", m.acceptsTransfer ? esc(m.mailbox) : "") +
       row("Binance Pay", m.acceptsBinance && bn ? "Pay ID " + esc(bn.payId) : "") +
