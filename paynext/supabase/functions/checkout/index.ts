@@ -278,6 +278,8 @@ async function handle(body: Record<string, unknown>, req: Request) {
       if (!v.ok) throw new Fail("binance_" + v.reason, 422);
       const { error } = await db.rpc("engine_binance_approve", { p_token: t, p_tx_id: v.txId, p_tx_time: v.time.toISOString(), p_amount: v.amount, p_currency: v.currency, p_payer: v.payer });
       if (error) throw new Fail(/binance_used|order_closed|order_not_found/.exec(error.message)?.[0] ?? "order_failed");
+      // El comerciante ve el Order ID tal como lo cargó el cliente; la unicidad se controla con el ID interno de la operación.
+      await db.from("orders").update({ reference: txId }).eq("public_token", t);
       return { order: await view(t) };
     }
     case "cancel": {
