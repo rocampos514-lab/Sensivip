@@ -226,30 +226,13 @@ table { border-collapse: collapse; width: 100%; }
 
 /* Cobros */
 .sell { padding: var(--section) 0; background: var(--paper); }
-.sell-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
+.sell-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(32px, 6vw, 96px); align-items: center; }
 .sell h2 { font-size: clamp(28px, 3.4vw, 42px); max-width: 18ch; }
 .sell-copy > p { margin-top: 20px; color: var(--ink-2); max-width: 52ch; }
-.deliveries { margin-top: 32px; }
 .deliveries div { display: grid; grid-template-columns: 170px 1fr; gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); font-size: 16px; }
 .deliveries div:last-child { border-bottom: 1px solid var(--line); }
 .deliveries dt { font-weight: 600; }
 .deliveries dd { color: var(--ink-2); }
-.buy { background: var(--white); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 60px -36px rgba(2, 75, 229, .45); overflow: hidden; }
-.buy-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 22px 24px; border-bottom: 1px solid var(--line); }
-.buy-name { font-weight: 600; font-size: 20px; }
-.buy-price { color: var(--ink-3); white-space: nowrap; }
-.buy-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
-.buy-label { font-size: 14px; color: var(--ink-3); }
-.buy-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.buy-options button { font: 500 14px/1 var(--font); color: var(--ink-2); background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; cursor: pointer; }
-.buy-options button[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-tint); color: var(--blue-deep); }
-.buy-qty { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; }
-.buy-qty button { width: 40px; height: 38px; border: 0; background: none; font: 500 18px/1 var(--font); color: var(--ink); cursor: pointer; }
-.buy-qty button:disabled { color: var(--line); cursor: default; }
-.buy-qty output { min-width: 36px; text-align: center; font-weight: 600; }
-.buy-total { display: flex; justify-content: space-between; align-items: baseline; padding: 20px 24px; background: var(--ink); color: var(--white); }
-.buy-total strong { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.buy-foot { padding: 14px 24px; font-size: 14px; color: var(--ink-3); }
 
 /* Conexiones */
 .connect { padding: var(--section) 0; }
@@ -268,18 +251,33 @@ table { border-collapse: collapse; width: 100%; }
 
 /* Planes */
 .pricing { background: var(--paper); padding: var(--section) 0; }
-.pricing-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px clamp(40px, 6vw, 96px); align-items: end; }
-.pricing h2 { font-size: clamp(32px, 4.2vw, 52px); letter-spacing: -0.03em; max-width: 15ch; }
-.pricing-head p { color: var(--ink-2); }
-.rates { margin-top: 48px; background: var(--white); border-top: 2px solid var(--ink); font-variant-numeric: tabular-nums; }
-.rates th, .rates td { padding: 22px 24px; text-align: right; border-bottom: 1px solid var(--line); }
-.rates th:first-child { text-align: left; }
-.rates thead th { font-size: 13px; font-weight: 500; color: var(--ink-3); padding-top: 14px; padding-bottom: 14px; }
-.rates tbody th { font-size: 22px; font-weight: 600; }
-.rates tbody td { font-size: 19px; }
-.rates .rate strong { display: block; color: var(--blue); font-size: 26px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
-.rates .rate span { display: block; font-size: 14px; color: var(--ink-3); }
-.rates-terms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; margin-top: 28px; font-size: 15px; color: var(--ink-2); }
+.pricing-head { text-align: center; display: flex; flex-direction: column; align-items: center; }
+.pricing h2 { font-size: clamp(32px, 4.2vw, 48px); letter-spacing: -0.03em; }
+.pricing-head p { margin-top: 16px; color: var(--ink-2); }
+.currency { display: inline-flex; margin-top: 32px; background: var(--white); border-radius: 999px; box-shadow: 0 10px 24px -18px rgba(10, 19, 48, .45); }
+.currency button { min-width: 118px; font: 500 14px/1 var(--font); color: var(--ink-3); background: none; border: 0; border-radius: 999px; padding: 14px 20px; cursor: pointer; }
+.currency button[aria-pressed="true"] { background: var(--blue); color: var(--white); }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 960px; margin: 88px auto 0; position: relative; }
+.plans::before { content: ""; position: absolute; inset: 0; background: var(--white); border-radius: 24px; box-shadow: 0 30px 60px -44px rgba(10, 19, 48, .35); }
+.plan { position: relative; display: flex; flex-direction: column; padding: 40px 34px 36px; font-variant-numeric: tabular-nums; }
+.plan-price strong { font-size: 34px; font-weight: 600; letter-spacing: -0.025em; white-space: nowrap; }
+.plan-price span { color: var(--ink-3); font-size: 15px; }
+.plan h3 { font-size: 26px; margin-top: 20px; }
+.plan-desc { margin-top: 8px; font-size: 15px; color: var(--ink-3); min-height: 3.2em; }
+.plan ul { list-style: none; margin: 20px 0 28px; display: grid; gap: 10px; font-size: 15px; color: var(--ink-2); }
+.plan li { position: relative; padding-left: 28px; line-height: 1.4; }
+.plan li::before { content: ""; position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; background: var(--blue-tint); }
+.plan li::after { content: ""; position: absolute; left: 6px; top: 5px; width: 4px; height: 7px; border: solid var(--blue); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.plan-cta { margin-top: auto; display: block; text-align: center; padding: 15px; border-radius: 999px; background: var(--blue-tint); color: var(--blue); font-weight: 600; font-size: 15px; text-decoration: none; transition: background-color .15s ease; }
+.plan-cta:hover { background: #D7E2FD; }
+.plan-featured { margin: -46px 0 -34px; padding-top: 86px; padding-bottom: 70px; border-radius: 24px; color: var(--white); background: linear-gradient(180deg, #2F6BF0, var(--blue-deep)); box-shadow: 0 34px 60px -30px rgba(2, 75, 229, .65); }
+.plan-featured .plan-price span, .plan-featured .plan-desc, .plan-featured ul { color: rgba(255, 255, 255, .86); }
+.plan-featured li::before { background: rgba(255, 255, 255, .24); }
+.plan-featured li::after { border-color: var(--white); }
+.plan-featured .plan-cta { background: var(--white); }
+.plan-featured .plan-cta:hover { background: var(--blue-tint); }
+.plan-badge { position: absolute; top: 20px; right: 20px; padding: 7px 14px; border-radius: 999px; background: rgba(255, 255, 255, .18); font-size: 13px; font-weight: 500; }
+.rates-terms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; max-width: 960px; margin: 76px auto 0; font-size: 15px; color: var(--ink-2); }
 .rates-terms strong { display: block; color: var(--ink); font-weight: 600; }
 
 /* Puesta en marcha */
@@ -350,9 +348,13 @@ table { border-collapse: collapse; width: 100%; }
   .nav-actions { margin: 20px 0 0; padding: 0; border: 0; justify-content: space-between; }
   .nav-actions .btn { flex: 1; height: 48px; margin-left: 20px; }
 
-  .hero-grid, .dev-grid, .custody-grid, .faq-grid, .sell-grid, .connect-head, .connect-grid, .pricing-head { grid-template-columns: 1fr; }
-  .rates-terms { grid-template-columns: 1fr; }
-  .buy { max-width: 480px; }
+  .hero-grid, .dev-grid, .custody-grid, .faq-grid, .sell-grid, .connect-head, .connect-grid { grid-template-columns: 1fr; }
+  .rates-terms { grid-template-columns: 1fr; margin-top: 40px; }
+  .plans { grid-template-columns: 1fr; max-width: 440px; margin-top: 40px; gap: 16px; }
+  .plans::before { display: none; }
+  .plan { background: var(--white); border-radius: 24px; padding: 32px 26px; }
+  .plan-desc { min-height: 0; }
+  .plan-featured { margin: 0; padding-top: 68px; padding-bottom: 32px; background: linear-gradient(180deg, #2F6BF0, var(--blue-deep)); }
   .hero h1 { max-width: 16ch; }
   .how-head { grid-template-columns: 1fr; align-items: start; }
   .method-panel { grid-template-columns: 1fr; }
@@ -382,14 +384,6 @@ table { border-collapse: collapse; width: 100%; }
   .custody-points li, .custody-points li + li { padding: 22px 0; border-left: 0; }
   .custody-points li + li { border-top: 1px solid rgba(255, 255, 255, .25); }
   .deliveries div, .keys dl div { grid-template-columns: 1fr; gap: 4px; }
-  .rates thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .rates, .rates tbody { display: block; }
-  .rates tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 20px 16px; border-bottom: 1px solid var(--line); gap: 14px 8px; }
-  .rates th, .rates td { display: block; padding: 0; border: 0; text-align: left; }
-  .rates tbody th { grid-column: 1 / -1; }
-  .rates td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: var(--ink-3); }
-  .rates .rate { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; }
-  .buy-row, .buy-head, .buy-total, .buy-foot { padding-left: 16px; padding-right: 16px; }
   .closing-actions { flex-wrap: wrap; width: 100%; }
   .closing-actions .btn { flex: 1 1 100%; }
   .footer-legal { margin-left: 0; width: 100%; }

@@ -337,42 +337,14 @@
         <div class="sell-copy">
           <h2 id="sell-title">Cobra con un enlace, aunque no tengas tienda.</h2>
           <p>Crea un enlace de pago desde tu panel y compártelo por donde vendes. Si eliges un producto de tu catálogo, el precio sale solo y la entrega se hace cuando el pago queda verificado.</p>
-          <dl class="deliveries">
-            <div><dt>Solo cobro</dt><dd>Un monto, sin entrega asociada.</dd></div>
-            <div><dt>Enlace</dt><dd>El comprador recibe la dirección que hayas cargado.</dd></div>
-            <div><dt>Licencias</dt><dd>Se asigna un código por unidad y sale de tu inventario.</dd></div>
-            <div><dt>Contenido digital</dt><dd>Texto o datos de acceso que ve al confirmarse el pago.</dd></div>
-            <div><dt>Producto físico</dt><dd>El checkout pide los datos de envío y controla tu stock.</dd></div>
-          </dl>
         </div>
-
-        <div class="buy" data-buy>
-          <header class="buy-head">
-            <span class="buy-name">Licencia Pro</span>
-            <span class="buy-price" data-buy-unit>Gs. 45.000</span>
-          </header>
-          <div class="buy-row">
-            <span class="buy-label" id="buy-variant">Duración</span>
-            <div class="buy-options" role="group" aria-labelledby="buy-variant">
-              <button type="button" aria-pressed="true" data-price="45000">7 días</button>
-              <button type="button" aria-pressed="false" data-price="120000">30 días</button>
-              <button type="button" aria-pressed="false" data-price="290000">90 días</button>
-            </div>
-          </div>
-          <div class="buy-row">
-            <span class="buy-label">Cantidad</span>
-            <div class="buy-qty">
-              <button type="button" aria-label="Quitar una unidad" data-qty="-1" disabled>−</button>
-              <output data-buy-qty aria-live="polite">1</output>
-              <button type="button" aria-label="Añadir una unidad" data-qty="1">+</button>
-            </div>
-          </div>
-          <div class="buy-total">
-            <span>Total</span>
-            <strong data-buy-total aria-live="polite">Gs. 45.000</strong>
-          </div>
-          <p class="buy-foot">La orden vence a los 15 minutos si no se paga.</p>
-        </div>
+        <dl class="deliveries">
+          <div><dt>Solo cobro</dt><dd>Un monto, sin entrega asociada.</dd></div>
+          <div><dt>Enlace</dt><dd>El comprador recibe la dirección que hayas cargado.</dd></div>
+          <div><dt>Licencias</dt><dd>Se asigna un código por unidad y sale de tu inventario.</dd></div>
+          <div><dt>Contenido digital</dt><dd>Texto o datos de acceso que ve al confirmarse el pago.</dd></div>
+          <div><dt>Producto físico</dt><dd>El checkout pide los datos de envío y controla tu stock.</dd></div>
+        </dl>
       </div>
     </section>
 
@@ -494,27 +466,59 @@
       <div class="wrap">
         <div class="pricing-head">
           <h2 id="pricing-title">Un precio por mes, según cuánto cobras.</h2>
-          <p>Sin porcentaje sobre tus ventas ni retención de fondos. El plan se paga por transferencia en guaraníes o por Binance Pay en USDT.</p>
+          <p>Sin porcentaje sobre tus ventas ni retención de fondos.</p>
+          <div class="currency" role="group" aria-label="Moneda de pago del plan">
+            <button type="button" aria-pressed="true" data-currency="gs">Guaraníes</button>
+            <button type="button" aria-pressed="false" data-currency="usdt">USDT</button>
+          </div>
         </div>
-        <table class="rates">
-          <caption class="sr-only">Planes mensuales de Paynext</caption>
-          <thead>
-            <tr>
-              <th scope="col">Plan</th>
-              <th scope="col">Transferencias verificadas</th>
-              <th scope="col">Pagos Binance verificados</th>
-              <th scope="col">Comprobantes</th>
-              <th scope="col">Precio por mes</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Inicial</th><td data-l="Transferencias">300</td><td data-l="Binance Pay">300</td><td data-l="Comprobantes">1 GB</td><td class="rate"><strong>Gs. 30.000</strong><span>o 4,49 USDT</span></td></tr>
-            <tr><th scope="row">Personal</th><td data-l="Transferencias">1.000</td><td data-l="Binance Pay">1.000</td><td data-l="Comprobantes">3 GB</td><td class="rate"><strong>Gs. 85.000</strong><span>o 12,99 USDT</span></td></tr>
-            <tr><th scope="row">Empresarial</th><td data-l="Transferencias">3.000</td><td data-l="Binance Pay">3.000</td><td data-l="Comprobantes">10 GB</td><td class="rate"><strong>Gs. 240.000</strong><span>o 36,99 USDT</span></td></tr>
-          </tbody>
-        </table>
+        <div class="plans">
+          <article class="plan">
+            <p class="plan-price"><strong data-gs="Gs. 30.000" data-usdt="4,49 USDT">Gs. 30.000</strong> <span>/mes</span></p>
+            <h3>Inicial</h3>
+            <p class="plan-desc">Para empezar a cobrar sin revisar comprobantes a mano.</p>
+            <ul>
+              <li>300 transferencias verificadas al mes</li>
+              <li>300 pagos con Binance Pay al mes</li>
+              <li>1 GB para comprobantes</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Inicial</a>
+          </article>
+          <article class="plan plan-featured">
+            <span class="plan-badge">Recomendado</span>
+            <p class="plan-price"><strong data-gs="Gs. 85.000" data-usdt="12,99 USDT">Gs. 85.000</strong> <span>/mes</span></p>
+            <h3>Personal</h3>
+            <p class="plan-desc">Para negocios que venden todos los días.</p>
+            <ul>
+              <li>1.000 transferencias verificadas al mes</li>
+              <li>1.000 pagos con Binance Pay al mes</li>
+              <li>3 GB para comprobantes</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Personal</a>
+          </article>
+          <article class="plan">
+            <p class="plan-price"><strong data-gs="Gs. 240.000" data-usdt="36,99 USDT">Gs. 240.000</strong> <span>/mes</span></p>
+            <h3>Empresarial</h3>
+            <p class="plan-desc">Para tiendas y plataformas con mucho volumen.</p>
+            <ul>
+              <li>3.000 transferencias verificadas al mes</li>
+              <li>3.000 pagos con Binance Pay al mes</li>
+              <li>10 GB para comprobantes</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Empresarial</a>
+          </article>
+        </div>
         <div class="rates-terms">
-          <p><strong>En todos los planes.</strong> Enlaces de pago, catálogo con variantes y entrega automática, API, webhooks y avisos por Telegram.</p>
+          <p><strong>Cómo se paga.</strong> Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT.</p>
           <p><strong>Cada plan dura un mes.</strong> Puedes renovar antes y el mes se suma al final. Si vence sin renovar, el comercio queda en pausa hasta que pagues.</p>
           <p><strong>Cupo mensual.</strong> Se cuenta por mes calendario y por separado para cada medio. Al agotarlo no se crean cobros nuevos por ese medio.</p>
         </div>

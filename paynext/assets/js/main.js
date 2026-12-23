@@ -119,9 +119,9 @@
       [".custody-points li", 0.12],
       [".dev-copy > *", 0.06],
       [".dev .code, .dev .events", 0.12],
-      [".sell-copy > *, .buy", 0.06],
+      [".sell-copy > *, .deliveries > div", 0.06],
       [".connect-head > *, .keys section", 0.08],
-      [".pricing-head > *, .rates tbody tr", 0.07],
+      [".pricing-head > *, .plan", 0.07],
       [".timeline li", 0.12],
       [".faq h2, .faq details", 0.05],
       [".closing h2, .closing-actions", 0.1]
@@ -378,27 +378,15 @@
     })();
   }
 
-  /* Selector de variante y cantidad */
-  var buy = document.querySelector("[data-buy]");
-  if (buy) {
-    var qty = 1;
-    var gs = function (v) { return "Gs. " + String(v).replace(/\B(?=(\d{3})+(?!\d))/g, "."); };
-    buy.addEventListener("click", function (e) {
-      var option = e.target.closest("[data-price]");
-      var step = e.target.closest("[data-qty]");
-      if (!option && !step) return;
-      if (option) {
-        buy.querySelectorAll("[data-price]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === option)); });
-      }
-      if (step) qty = Math.min(20, Math.max(1, qty + Number(step.getAttribute("data-qty"))));
-      var unit = Number(buy.querySelector('[data-price][aria-pressed="true"]').getAttribute("data-price"));
-      buy.querySelector("[data-buy-unit]").textContent = gs(unit);
-      buy.querySelector("[data-buy-qty]").textContent = qty;
-      buy.querySelector("[data-buy-total]").textContent = gs(unit * qty);
-      buy.querySelector('[data-qty="-1"]').disabled = qty === 1;
-      buy.querySelector('[data-qty="1"]').disabled = qty === 20;
+  /* Moneda de los planes */
+  var currencies = document.querySelectorAll("[data-currency]");
+  currencies.forEach(function (button) {
+    button.addEventListener("click", function () {
+      var key = button.getAttribute("data-currency");
+      currencies.forEach(function (b) { b.setAttribute("aria-pressed", String(b === button)); });
+      document.querySelectorAll("[data-usdt]").forEach(function (el) { el.textContent = el.getAttribute("data-" + key); });
     });
-  }
+  });
 
   /* Año del pie */
   var year = document.querySelector("[data-year]");
