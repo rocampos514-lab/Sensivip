@@ -556,6 +556,7 @@ svg { flex: none; }
 @media (max-width: 720px) {
   /* En teléfonos el panel se ancla a la barra superior, centrado, y no al ícono. */
   .bell { position: static; }
+  .bell .icon-btn { position: relative; } /* el contador sigue sobre la campana */
   .bell-pop { left: 12px; right: 12px; top: calc(100% + 8px); width: auto; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overscroll-behavior: contain; }
 }
 .bell-item { overflow-wrap: anywhere; }
