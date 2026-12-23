@@ -10,6 +10,18 @@
     boot.querySelector("[data-retry]").addEventListener("click", function () { location.reload(); });
   }
 
+  /* Identificador de este navegador: permite reemplazar su sesión anterior al ingresar de nuevo. */
+  function deviceId() {
+    try {
+      let id = localStorage.getItem("pn_device");
+      if (!id) {
+        id = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+        localStorage.setItem("pn_device", id);
+      }
+      return id;
+    } catch (e) { return ""; }
+  }
+
   /* Mantiene al día la actividad de la sesión y la cierra acá si la cerraron desde otro equipo. */
   async function watchSession(db) {
     let place = { city: "", country: "" };
@@ -21,7 +33,7 @@
     } catch (e) { /* sin ubicación */ }
     const beat = async function () {
       if (document.hidden) return;
-      const r = await db.rpc("touch_session", { p_city: place.city || "", p_country: place.country || "" });
+      const r = await db.rpc("touch_session", { p_city: place.city || "", p_country: place.country || "", p_device: deviceId() });
       if (!r.error && r.data === false) await db.auth.signOut({ scope: "local" });
     };
     beat().finally(ready);
