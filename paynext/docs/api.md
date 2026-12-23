@@ -12,7 +12,7 @@ https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1
 
 El recorrido de un cobro:
 
-1. Tu servidor crea una orden con el monto y el medio de pago.
+1. Tu servidor crea una orden con el monto, o con un producto de tu catálogo, y el medio de pago.
 2. Redirigís al comprador a la dirección `checkout_url` que devuelve la orden.
 3. El comprador paga y completa la verificación en la página de Paynext.
 4. Paynext envía un webhook a tu servidor. También podés consultar la orden.
@@ -41,7 +41,8 @@ En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu 
 
 | Campo | Tipo | Detalle |
 | --- | --- | --- |
-| `amount` | número | **Obligatorio.** En guaraníes, entero entre 1.000 y 500.000.000. En dólares, de 1 a 100.000 con hasta dos decimales. |
+| `amount` | número | **Obligatorio si no enviás `product_id`.** En guaraníes, entero entre 1.000 y 500.000.000. En dólares, de 1 a 100.000 con hasta dos decimales. |
+| `product_id` | texto | Vende un producto de tu catálogo. Ver [Vender productos](#vender-productos). |
 | `method` | `transfer` o `binance` | El medio que eligió el comprador en tu tienda. `transfer` cobra en guaraníes y `binance` en dólares. |
 | `currency` | `PYG` o `USD` | Obligatorio si no enviás `method`. Si enviás los dos, tienen que corresponder. |
 | `reference` | texto, hasta 64 | Tu número de pedido. No puede haber dos órdenes abiertas con la misma referencia. |
@@ -110,6 +111,71 @@ Respuesta:
 ```
 
 Usá `checkout_url` tal como llega, sin armarla ni modificarla. Solo está presente mientras la orden está `pending`.
+
+## Vender productos
+
+Si cargaste tus productos en Paynext, podés vender por `product_id`: el precio lo calcula Paynext, controla el stock y entrega lo que corresponda cuando el pago se verifica.
+
+El `product_id` y el `variant_id` se copian desde el panel, al editar el producto, o se consultan por API.
+
+`GET /products` devuelve `{ "data": [ … ] }` con tus productos a la venta (hasta 200). `GET /products/{id}` devuelve uno.
+
+```json
+{
+  "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
+  "name": "Licencia Pro",
+  "description": null,
+  "type": "license",
+  "price_pyg": null,
+  "price_usd": null,
+  "available": null,
+  "variants": [
+    { "id": "k3f9a2xq", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
+  ]
+}
+```
+
+`type` es `link`, `license`, `digital`, `physical` o `none`. Si el producto tiene variantes, el precio y la disponibilidad están en cada una. `available` en `null` significa que no se controla stock.
+
+Para crear la orden enviá, además de los campos de siempre:
+
+| Campo | Tipo | Detalle |
+| --- | --- | --- |
+| `product_id` | texto | El producto. No envíes `amount`. |
+| `variant_id` | texto | Obligatorio si el producto tiene variantes. |
+| `quantity` | entero | De 1 a 20. Por defecto 1. Los productos de tipo `link` se compran de a uno. |
+| `shipping` | objeto | Obligatorio en productos físicos: `name`, `phone`, `address` y `city`. |
+
+Sin `method` ni `currency`, la orden se crea en guaraníes si el producto tiene ese precio y en dólares si no.
+
+```bash
+curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+  -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "method": "transfer",
+    "product_id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
+    "variant_id": "k3f9a2xq",
+    "quantity": 2,
+    "reference": "PED-10434"
+  }'
+```
+
+El comprador ve su compra en la página de Paynext cuando el pago se verifica. Tu servidor la recibe al consultar la orden:
+
+```json
+{
+  "id": "ord_10434",
+  "status": "verified",
+  "amount": 80000,
+  "product": { "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10", "name": "Licencia Pro · 7 días", "variant_id": "k3f9a2xq", "quantity": 2 },
+  "delivery": { "type": "license", "licenses": ["AAAA-1111", "BBBB-2222"], "pending": false }
+}
+```
+
+Según el tipo, `delivery` trae `licenses`, `url` o `content`. `pending` en `true` indica que faltaron licencias y tenés que enviarlas vos. El webhook no incluye estos datos: cuando llegue `order.verified`, consultá la orden.
+
+El stock se descuenta al verificarse el pago, no al crear la orden.
 
 ## Página de pago
 
@@ -241,8 +307,9 @@ Todos los errores tienen esta forma. `param` indica el campo cuando corresponde.
 | 403 | `merchant_inactive` | El comercio está en revisión, en pausa o suspendido. |
 | 403 | `ip_not_allowed` | La solicitud llegó desde una IP que no está en tu lista. El mensaje indica cuál. |
 | 403 | `quota_exceeded` | Alcanzaste las verificaciones de tu plan en el mes. |
-| 404 | `not_found` | La orden o la ruta no existe. |
+| 404 | `not_found` | La orden, el producto o la ruta no existe. |
 | 405 | `not_found` | Método HTTP no disponible en esa ruta. |
+| 409 | `out_of_stock` | No hay stock o licencias suficientes. |
 | 409 | `reference_in_use` | Ya hay una orden abierta con esa `reference`. |
 | 429 | `rate_limited` | Más de 60 solicitudes en un minuto. Esperá lo que indica `Retry-After`. |
 | 500 | `server_error` | Error de Paynext. Reintentá con espera. |
@@ -253,6 +320,7 @@ Si estás integrando Paynext en una tienda:
 
 - Creá las órdenes en el servidor. La clave secreta va en una variable de entorno, nunca en el código ni en el navegador.
 - Calculá el monto en el servidor a partir del pedido. No aceptes el monto que envía el navegador.
+- Si el producto está cargado en Paynext, enviá `product_id` (y `variant_id`, `quantity`) sin `amount`.
 - Enviá `method` según lo que elija el comprador: `transfer` con monto en guaraníes o `binance` con monto en dólares. No hay conversión automática.
 - Guardá el `id` de la orden junto al pedido y usá tu número de pedido como `reference`.
 - Verificá la firma de cada webhook sobre el cuerpo sin modificar y procesá cada evento una sola vez.

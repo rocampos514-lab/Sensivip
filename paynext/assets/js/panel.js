@@ -762,11 +762,16 @@
         price("PYG", "price", "Precio en Gs.") + price("USD", "price_usd", "Precio en US$") +
         '<div class="field full" data-v="link"><label for="' + f + 'url">Enlace que recibe el comprador</label><input class="input" id="' + f + 'url" data-k="url" type="url" placeholder="https://" value="' + esc(v.url || "") + '"><span class="err" role="alert"></span></div>' +
         '<div class="field full" data-v="license"><label for="' + f + 'codes">Licencias de esta variante</label><textarea class="textarea mono" id="' + f + 'codes" data-k="codes" rows="4" spellcheck="false" autocapitalize="off" placeholder="Una por línea">' + esc(codes) + '</textarea><span class="err" role="alert"></span></div>' +
+        (base.variants.some(function (x) { return x.id === v.id; }) ? idLine("variant_id", v.id) : "") +
         '<button class="btn-text danger" type="button" data-del-variant>Quitar variante</button></fieldset>';
+    };
+    const idLine = function (label, value) {
+      return '<div class="full id-line"><span>' + label + '</span><code>' + esc(value) + '</code><button class="copy-btn" type="button" data-copy-id="' + esc(value) + '" aria-label="Copiar ' + label + '">' + ICON.copy + "</button></div>";
     };
     const newVariant = function () { return { id: Math.random().toString(36).slice(2, 10), name: "" }; };
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
+      (isNew ? "" : idLine("product_id", "prod_" + p.id.replace(/-/g, ""))) +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
       field({ name: "sku", label: "SKU", value: base.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
       field({ name: "stock", label: "Stock", value: base.stock == null ? "" : base.stock, rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si no controlás stock" }) +
@@ -785,6 +790,10 @@
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (isNew ? "Crear producto" : "Guardar") + "</button></div></form>",
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+        body.addEventListener("click", function (e) {
+          const b = e.target.closest("[data-copy-id]");
+          if (b && body.contains(b)) { e.stopImmediatePropagation(); copy(b.dataset.copyId, "ID"); }
+        });
         const sku = body.querySelector('[name="sku"]');
         sku.addEventListener("input", function () { sku.value = sku.value.toUpperCase(); });
         const kind = body.querySelector('[name="deliveryType"]');

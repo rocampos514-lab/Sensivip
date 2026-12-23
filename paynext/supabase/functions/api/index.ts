@@ -51,7 +51,7 @@ async function checkIp(req: Request, merchantId: string) {
   }
 }
 
-const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token";
+const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token, product_id, product_name, qty, delivery, shipping";
 
 // deno-lint-ignore no-explicit-any
 function shape(o: any) {
@@ -61,6 +61,18 @@ function shape(o: any) {
     customer: { name: o.customer_name || null, email: o.customer_email || null },
     created_at: o.created_at, expires_at: o.expires_at,
   };
+  if (o.product_id) out.product = { id: productId(o.product_id), name: o.product_name, variant_id: o.delivery?.variant_id ?? null, quantity: o.qty };
+  if (o.shipping) out.shipping = o.shipping;
+  // Lo entregado solo se informa con el pago verificado.
+  const d = o.delivery;
+  if (o.status === "verified" && d && d.type !== "redirect") {
+    out.delivery = {
+      type: d.type,
+      ...(d.type === "license" ? { licenses: d.license ? String(d.license).split("\n") : [], pending: !!d.pending } : {}),
+      ...(d.type === "link" ? { url: d.url ?? null } : {}),
+      ...(d.type === "digital" ? { content: d.text ?? null } : {}),
+    };
+  }
   if (o.status === "pending") out.checkout_url = CHECKOUT + "?t=" + o.public_token;
   if (o.status === "verified" || o.status === "review") {
     out.payment = { method: o.method, bank_reference: o.reference || null, verified_at: o.verified_at };
@@ -79,13 +91,130 @@ function validReturnUrl(v: unknown): string | null {
   return u.toString();
 }
 
+const productId = (uuid: string) => "prod_" + uuid.replace(/-/g, "");
+const PRODUCT_ID = /^prod_([a-f0-9]{32})$/;
+const PRODUCT_COLS = "*";
+const MAX_QTY = 20;
+
+type Variant = { id: string; name: string; price?: number | null; price_usd?: number | null; url?: string };
+// deno-lint-ignore no-explicit-any
+type Product = any;
+
+const variantsOf = (p: Product): Variant[] => Array.isArray(p.variants) ? p.variants : [];
+
+/** Precio unitario en la moneda pedida, o null si el producto no lo tiene. */
+function unitPrice(p: Product, v: Variant | undefined, currency: "PYG" | "USD"): number | null {
+  if (v) {
+    const own = currency === "USD" ? v.price_usd : v.price;
+    return own == null ? null : Number(own);
+  }
+  return p.currency === currency ? Number(p.price) : null;
+}
+
+/** Licencias libres por variante ("" = sin variantes). La base devuelve hasta 1.000 filas por consulta. */
+async function freeLicenses(ids: string[]): Promise<Record<string, number>> {
+  const free: Record<string, number> = {};
+  if (!ids.length) return free;
+  for (let from = 0; from < 20_000; from += 1000) {
+    const { data, error } = await db.from("product_licenses").select("*").in("product_id", ids).is("order_id", null).order("id").range(from, from + 999);
+    if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
+    for (const k of data ?? []) {
+      const key = k.product_id + ":" + (k.variant ?? "");
+      free[key] = (free[key] ?? 0) + 1;
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+  return free;
+}
+
+async function shapeProducts(rows: Product[]) {
+  const free = await freeLicenses(rows.filter((p) => p.delivery_type === "license").map((p) => p.id));
+  return rows.map((p) => {
+    // null = sin control de stock.
+    const left = (v: string) => p.delivery_type === "license" ? free[p.id + ":" + v] ?? 0 : p.stock ?? null;
+    const variants = variantsOf(p);
+    return {
+      id: productId(p.id), name: p.name, description: p.description || null, type: p.delivery_type ?? "none",
+      price_pyg: variants.length ? null : unitPrice(p, undefined, "PYG"),
+      price_usd: variants.length ? null : unitPrice(p, undefined, "USD"),
+      available: variants.length ? null : left(""),
+      variants: variants.map((v) => ({ id: v.id, name: v.name, price_pyg: unitPrice(p, v, "PYG"), price_usd: unitPrice(p, v, "USD"), available: left(v.id) })),
+    };
+  });
+}
+
+async function findProduct(merchantId: string, id: unknown): Promise<Product> {
+  const m = typeof id === "string" ? PRODUCT_ID.exec(id) : null;
+  if (!m) throw new ApiError(404, "not_found", "El producto no existe.", "product_id");
+  const { data } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("id", m[1]).eq("active", true).maybeSingle();
+  if (!data) throw new ApiError(404, "not_found", "El producto no existe o está pausado.", "product_id");
+  return data;
+}
+
+function shippingData(v: unknown) {
+  const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const clean = (x: unknown) => typeof x === "string" ? x.replace(/\s+/g, " ").trim() : "";
+  const s = { name: clean(o.name), phone: clean(o.phone), address: clean(o.address), city: clean(o.city) };
+  if (s.name.length < 3 || s.name.length > 80 || !/^[+\d ()-]{6,30}$/.test(s.phone) || s.address.length < 5 || s.address.length > 200 || s.city.length < 2 || s.city.length > 60) {
+    throw new ApiError(400, "invalid_request", "Un producto físico necesita shipping con name, phone, address y city.", "shipping");
+  }
+  return s;
+}
+
+/** Lo que aporta una orden de producto: precio calculado acá, nombre y entrega. */
+async function productOrder(merchantId: string, body: Record<string, unknown>, asked: unknown) {
+  if (body.amount !== undefined) throw new ApiError(400, "invalid_request", "Con product_id no envíes amount: el precio lo calcula Paynext.", "amount");
+  const p = await findProduct(merchantId, body.product_id);
+  const variants = variantsOf(p);
+  let v: Variant | undefined;
+  if (variants.length) {
+    v = variants.find((x) => x.id === body.variant_id);
+    if (!v) throw new ApiError(400, "invalid_request", "Este producto necesita un variant_id válido.", "variant_id");
+  } else if (body.variant_id != null && body.variant_id !== "") {
+    throw new ApiError(400, "invalid_request", "Este producto no tiene variantes.", "variant_id");
+  }
+  const qty = body.quantity === undefined ? 1 : body.quantity;
+  if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw new ApiError(400, "invalid_request", `quantity es un entero de 1 a ${MAX_QTY}.`, "quantity");
+  if (p.delivery_type === "link" && qty !== 1) throw new ApiError(400, "invalid_request", "Un producto que entrega un enlace se compra de a uno.", "quantity");
+
+  const currency = asked ?? (unitPrice(p, v, "PYG") != null ? "PYG" : "USD");
+  if (currency !== "PYG" && currency !== "USD") throw new ApiError(400, "invalid_request", "currency debe ser PYG o USD.", "currency");
+  const unit = unitPrice(p, v, currency);
+  if (unit == null) throw new ApiError(400, "method_unavailable", `Ese producto no tiene precio en ${currency}.`, "currency");
+
+  if (p.delivery_type === "license") {
+    const { count } = await db.from("product_licenses").select("id", { count: "exact", head: true }).eq("product_id", p.id).eq("variant", v?.id ?? "").is("order_id", null);
+    if ((count ?? 0) < qty) throw new ApiError(409, "out_of_stock", "No hay licencias suficientes.", "quantity");
+  } else if (p.stock != null && p.stock < qty) {
+    throw new ApiError(409, "out_of_stock", "No hay stock suficiente.", "quantity");
+  }
+
+  const type = p.delivery_type ?? "none";
+  const delivery = type === "none" ? null : {
+    type, name: p.name,
+    ...(type === "link" ? { url: v ? v.url : p.delivery_url } : {}),
+    ...(type === "digital" && p.delivery_text ? { text: p.delivery_text } : {}),
+    ...(v ? { variant: v.name, variant_id: v.id } : {}),
+  };
+  return {
+    id: p.id as string, qty, currency: currency as "PYG" | "USD", amount: Math.round(unit * qty * 100) / 100,
+    name: v ? `${p.name} · ${v.name}` : p.name as string, delivery,
+    shipping: type === "physical" ? shippingData(body.shipping) : null,
+  };
+}
+
 async function createOrder(merchantId: string, body: Record<string, unknown>) {
   const want = body.method;
   if (want !== undefined && want !== "transfer" && want !== "binance") throw new ApiError(400, "invalid_request", "method debe ser transfer o binance.", "method");
   // Si la tienda manda el método elegido por el comprador, la moneda se puede omitir.
-  const currency = body.currency ?? (want === "transfer" ? "PYG" : want === "binance" ? "USD" : undefined);
+  const asked = body.currency ?? (want === "transfer" ? "PYG" : want === "binance" ? "USD" : undefined);
+  if (body.product_id === undefined && (body.variant_id !== undefined || body.quantity !== undefined)) {
+    throw new ApiError(400, "invalid_request", "variant_id y quantity se usan junto con product_id.", "product_id");
+  }
+  const item = body.product_id === undefined ? null : await productOrder(merchantId, body, asked);
+  const currency = item ? item.currency : asked;
   if (currency !== "PYG" && currency !== "USD") throw new ApiError(400, "invalid_request", "currency debe ser PYG o USD.", "currency");
-  const amount = typeof body.amount === "string" && /^\d+(\.\d{1,2})?$/.test(body.amount) ? Number(body.amount) : body.amount;
+  const amount = item ? item.amount : typeof body.amount === "string" && /^\d+(\.\d{1,2})?$/.test(body.amount) ? Number(body.amount) : body.amount;
   if (typeof amount !== "number" || !Number.isFinite(amount)) throw new ApiError(400, "invalid_request", "amount debe ser un número.", "amount");
   if (currency === "PYG" && (!Number.isInteger(amount) || amount < 1000 || amount > 500_000_000)) throw new ApiError(400, "invalid_request", "En guaraníes el monto es entero, entre 1.000 y 500.000.000.", "amount");
   if (currency === "USD" && (amount < 1 || amount > 100_000 || Math.round(amount * 100) !== amount * 100)) throw new ApiError(400, "invalid_request", "En dólares el monto va de 1 a 100.000, con hasta dos decimales.", "amount");
@@ -122,7 +251,8 @@ async function createOrder(merchantId: string, body: Record<string, unknown>) {
 
   const { data: created, error } = await db.rpc("engine_create_order", {
     p_merchant: merchantId, p_method: method, p_amount: amount, p_currency: currency,
-    p_product_name: reference ? `Pedido ${reference}` : "Pago", p_customer_name: cname, p_customer_email: cemail,
+    p_product_name: item ? item.name : reference ? `Pedido ${reference}` : "Pago", p_customer_name: cname, p_customer_email: cemail,
+    ...(item ? { p_product: item.id, p_qty: item.qty } : {}),
   });
   if (error) {
     const code = /quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0];
@@ -133,6 +263,8 @@ async function createOrder(merchantId: string, body: Record<string, unknown>) {
     throw new ApiError(500, "server_error", "No pudimos crear la orden.");
   }
   const patch: Record<string, unknown> = { origin: "api", return_url: returnUrl, merchant_reference: reference };
+  if (item?.delivery) patch.delivery = item.delivery;
+  if (item?.shipping) patch.shipping = item.shipping;
   if (expiresIn) patch.expires_at = new Date(Date.now() + expiresIn * 60_000).toISOString();
   const { error: upErr } = await db.from("orders").update(patch).eq("id", created.id);
   if (upErr) {
@@ -150,6 +282,13 @@ async function handle(req: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/(functions\/v1\/)?api/, "").replace(/\/+$/, "");
   const merchantId = await authenticate(req);
 
+  if (path === "/v1/products" && req.method === "GET") {
+    const { data, error } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("active", true).order("created_at", { ascending: false }).limit(200);
+    if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
+    return json(200, { data: await shapeProducts(data ?? []) });
+  }
+  const prod = /^\/v1\/products\/([^/]+)$/.exec(path);
+  if (prod && req.method === "GET") return json(200, (await shapeProducts([await findProduct(merchantId, prod[1])]))[0]);
   if (path === "/v1/orders" && req.method === "POST") {
     const raw = await req.text();
     if (raw.length > 8000) throw new ApiError(400, "invalid_request", "El cuerpo es demasiado grande.");
