@@ -54,6 +54,9 @@
     link_full: "Este link alcanzó su límite de pagos.",
     link_sold_out: "Este producto está agotado por el momento.",
     invalid_shipping: "Revisá los datos de entrega.",
+    invalid_variant: "Elegí una opción.",
+    invalid_quantity: "Revisá la cantidad.",
+    not_enough_stock: "No quedan tantas unidades. Probá con una cantidad menor.",
     method_unavailable: "Este comercio no puede recibir pagos por este medio ahora.",
     merchant_inactive: "Este comercio no puede recibir pagos ahora.",
     quota_exceeded: "Este comercio no puede recibir más pagos por este mes. Avisale para que lo resuelva.",
@@ -82,7 +85,7 @@
     RETURN = o.origin === "api" && o.return_url ? o.return_url : null;
     $("[data-order-ref]").textContent = "Orden " + o.number;
     $("[data-total]").innerHTML = moneyHTML(total, o.currency);
-    $("[data-items]").innerHTML = "<li><span>" + esc(o.product_name || "Pago") + '</span><span class="num">' + money(total, o.currency) + '</span></li><li class="total"><span>Total</span><span class="num">' + money(total, o.currency) + "</span></li>";
+    $("[data-items]").innerHTML = "<li><span>" + esc(o.product_name || "Pago") + (o.qty > 1 ? " × " + o.qty : "") + '</span><span class="num">' + money(total, o.currency) + '</span></li><li class="total"><span>Total</span><span class="num">' + money(total, o.currency) + "</span></li>";
     if (window.matchMedia("(max-width: 900px)").matches) $(".co-items").removeAttribute("open");
     left = Math.max(0, Math.round((new Date(o.expires_at) - Date.now()) / 1000));
     $("[data-timer-wrap]").hidden = false;
@@ -160,10 +163,54 @@
 
   // Productos físicos: datos que el comercio necesita para entregar.
   const SHIP = [["name", "Nombre y apellido", "name", 3], ["phone", "Teléfono", "tel", 6], ["address", "Dirección", "street-address", 5], ["city", "Ciudad", "address-level2", 2]];
+  /* Variantes y cantidad del producto del link. */
+  const ownPrice = function (v) { return v && (v.price != null || v.price_usd != null); };
+  const picked = function () { return LINK.product && LINK.product.variants.filter(function (v) { return v.id === state.variant; })[0]; };
+  const unitPrice = function (cur, v) {
+    if (ownPrice(v)) { const own = cur === "USD" ? v.price_usd : v.price; return own == null ? null : Number(own); }
+    const base = LINK.choice ? (cur === "USD" ? LINK.amount_usd : LINK.amount) : cur === LINK.currency ? LINK.amount : null;
+    return base == null ? null : Number(base);
+  };
+  const lineTotal = function (cur) { const u = unitPrice(cur, picked()); return u == null ? null : Math.round(u * (state.qty || 1) * 100) / 100; };
+  const curs = function () { return LINK.choice ? METHODS.map(function (m) { return m === "binance" ? "USD" : "PYG"; }) : [LINK.currency]; };
+  const prices = function (v) { return curs().filter(function (c) { return unitPrice(c, v) != null; }).map(function (c) { return money(unitPrice(c, v), c); }).join(" · "); };
+  const sellable = function (v) { return v.available > 0 && (!ownPrice(v) || prices(v) !== ""); };
+  const maxQty = function () { const v = picked(); return Math.max(1, v ? v.available : LINK.product.available); };
+  function productFields() {
+    const p = LINK.product;
+    if (!p) return "";
+    if (p.variants.length && !p.variants.some(function (v) { return v.id === state.variant && sellable(v); })) state.variant = (p.variants.filter(sellable)[0] || {}).id;
+    state.qty = Math.min(state.qty || 1, maxQty());
+    return '<div class="co-product"><p class="co-product-name">' + esc(p.name) + "</p>" +
+      (p.variants.length ? '<div class="co-variants" role="radiogroup" aria-label="Elegí una opción">' + p.variants.map(function (v) {
+        return '<label class="co-variant"><input type="radio" name="variant" value="' + esc(v.id) + '"' + (v.id === state.variant ? " checked" : "") + (sellable(v) ? "" : " disabled") + "><span>" + esc(v.name) + "</span><small>" + (v.available > 0 ? prices(v) || "No disponible" : "Agotado") + "</small></label>";
+      }).join("") + "</div>" : "") +
+      (p.ask_quantity ? '<div class="co-qty"><span id="qty-label">Cantidad</span><div role="group" aria-labelledby="qty-label"><button type="button" data-qty="-1" aria-label="Quitar una unidad">−</button><output data-qty-value></output><button type="button" data-qty="1" aria-label="Agregar una unidad">+</button></div></div>' : "") + "</div>";
+  }
+  function productSummary() {
+    const out = $("[data-qty-value]", stage);
+    if (out) {
+      out.textContent = state.qty;
+      $('[data-qty="-1"]', stage).disabled = state.qty <= 1;
+      $('[data-qty="1"]', stage).disabled = state.qty >= maxQty();
+    }
+    const cs = curs().filter(function (c) { return lineTotal(c) != null; });
+    if (!cs.length) return;
+    const v = picked(), name = LINK.title + (v ? " · " + v.name : "") + (state.qty > 1 ? " × " + state.qty : "");
+    $("[data-total]").innerHTML = moneyHTML(lineTotal(cs[0]), cs[0]) + (cs[1] ? ' <small class="muted">o ' + money(lineTotal(cs[1]), cs[1]) + "</small>" : "");
+    $("[data-items]").innerHTML = "<li><span>" + esc(name) + '</span><span class="num">' + money(lineTotal(cs[0]), cs[0]) + "</span></li>";
+  }
+  function bindProduct(root) {
+    if (!LINK.product) return;
+    $$('input[name="variant"]', root).forEach(function (r) { r.addEventListener("change", function () { state.variant = r.value; state.qty = Math.min(state.qty || 1, maxQty()); productSummary(); }); });
+    $$("[data-qty]", root).forEach(function (b) { b.addEventListener("click", function () { state.qty = Math.max(1, Math.min(maxQty(), (state.qty || 1) + Number(b.dataset.qty))); productSummary(); }); });
+    productSummary();
+  }
+
   steps.email = function () {
     render("email",
       "<h1>¿A qué correo te enviamos el comprobante?</h1><p class=\"lede\">Lo usamos para confirmar tu pago y avisarte si falta algo.</p>" +
-      '<form novalidate data-form><div class="field"><label for="email">Correo electrónico</label><input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="nombre@correo.com" value="' + esc(state.email) + '"><p class="err" role="alert"></p></div>' +
+      '<form novalidate data-form>' + (O ? "" : productFields()) + '<div class="field"><label for="email">Correo electrónico</label><input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="nombre@correo.com" value="' + esc(state.email) + '"><p class="err" role="alert"></p></div>' +
       (LINK.amount == null && !O ? '<div class="field" style="margin-top:14px"><label for="amount">Monto a pagar (' + (LINK.currency === "USD" ? "US$" : "Gs.") + ')</label><input class="input" id="amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="50.000" value="' + esc(state.amount || "") + '"><p class="err" role="alert"></p></div>' : "") +
       (LINK.shipping && !O ? '<p class="co-section-label">Datos de entrega</p>' + SHIP.map(function (f, i) {
         return '<div class="field"' + (i ? ' style="margin-top:14px"' : "") + '><label for="s-' + f[0] + '">' + f[1] + '</label><input class="input" id="s-' + f[0] + '" name="ship_' + f[0] + '" autocomplete="' + f[2] + '"' + (f[0] === "phone" ? ' type="tel" inputmode="tel"' : "") + ' value="' + esc((state.shipping || {})[f[0]] || "") + '"><p class="err" role="alert"></p></div>';
@@ -171,6 +218,7 @@
       '<p class="co-err" data-err role="alert"></p><div class="co-actions"><button class="btn btn-primary" type="submit">Continuar</button></div></form>',
       function (root) {
         const form = $("[data-form]", root), input = form.elements.email, field = input.closest(".field");
+        if (!O) bindProduct(root);
         const amt = form.elements.amount, afield = amt && amt.closest(".field");
         const valid = function () {
           const v = input.value.trim();
@@ -211,7 +259,7 @@
           if (amt) state.amount = amt.value;
           if (CHOICE) { steps.method(); return; }
           const btn = $("button[type=submit]", form); btn.disabled = true; btn.textContent = "Preparando tu pago…"; fail(root, "");
-          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email, shipping: state.shipping };
+          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email, shipping: state.shipping, variant: state.variant, qty: state.qty };
           if (amt) body.amount = LINK.currency === "USD" ? Number(amt.value.replace(",", ".").trim()) : Number(amt.value.replace(/\./g, ""));
           (orderToken ? Promise.resolve({ token: orderToken, order: O }) : api(body)).then(function (r) {
             orderToken = r.token; setOrder(r.order); if (METHOD === "binance") steps.binance(); else steps.bank();
@@ -518,10 +566,10 @@
   }
 
   steps.method = function () {
-    const cards = METHODS.map(function (m) {
+    const cards = METHODS.filter(function (m) { return !LINK.product || lineTotal(m === "binance" ? "USD" : "PYG") != null; }).map(function (m) {
       const bn = m === "binance", ic = ICONS[bn ? "binance" : "transfer"];
       const mark = ic ? '<span class="co-m-ic"><img src="' + esc(ic) + '" alt=""></span>' : '<span class="co-m-ic">' + (bn ? ICON.binance : ICON.bank) + "</span>";
-      const sub = bn ? "En USDT · " + money(LINK.amount_usd, "USD") : "Desde cualquier banco de Paraguay · " + money(LINK.amount, "PYG");
+      const sub = bn ? "En USDT · " + money(LINK.product ? lineTotal("USD") : LINK.amount_usd, "USD") : "Desde cualquier banco de Paraguay · " + money(LINK.product ? lineTotal("PYG") : LINK.amount, "PYG");
       return '<button class="co-method" type="button" data-m="' + m + '">' + mark + "<span><strong>" + (bn ? "Binance Pay" : "Transferencia bancaria") + "</strong><small>" + sub + "</small></span></button>";
     }).join("");
     render("method", back("email") + "<h1>¿Cómo querés pagar?</h1><p class=\"lede\">Elegí cómo vas a enviar el pago.</p>" + '<div class="co-methods">' + cards + '</div><p class="co-err" data-err role="alert"></p>',
@@ -533,7 +581,7 @@
             if (orderToken && O && O.method === m) { go(); return; }
             $$("[data-m]", root).forEach(function (x) { x.disabled = true; });
             fail(root, "");
-            api({ action: "open", merchant: MSLUG, link: LSLUG, method: m, email: state.email, shipping: state.shipping }).then(function (r) {
+            api({ action: "open", merchant: MSLUG, link: LSLUG, method: m, email: state.email, shipping: state.shipping, variant: state.variant, qty: state.qty }).then(function (r) {
               orderToken = r.token; setOrder(r.order); go();
             }, function (er) { $$("[data-m]", root).forEach(function (x) { x.disabled = false; }); fail(root, errText(er)); });
           });
@@ -552,7 +600,7 @@
     const https = /^https:\/\//.test(d.url || "");
     if (d.type === "redirect" && https) return '<div class="co-actions"><a class="btn btn-primary" href="' + esc(d.url) + '" rel="noopener">Continuar</a></div><p class="co-fine" data-redirect role="status"></p>';
     if (d.type === "link" && https) return box("Tu compra", '<div class="co-actions"><a class="btn btn-primary" href="' + esc(d.url) + '" target="_blank" rel="noopener">Abrir enlace</a></div><p class="co-secret">' + esc(d.url) + "</p>" + copyBtn(d.url, "Enlace"));
-    if (d.type === "license") return d.license ? box("Tu licencia", '<p class="co-secret mono">' + esc(d.license) + "</p>" + copyBtn(d.license, "Licencia")) : box("Tu licencia", "<p>El comercio te la va a enviar" + (state.email ? " a " + esc(state.email) : "") + ". Tu pago ya está registrado.</p>");
+    if (d.type === "license") return d.license ? box(d.license.indexOf("\n") < 0 ? "Tu licencia" : "Tus licencias", '<p class="co-secret mono">' + esc(d.license) + "</p>" + copyBtn(d.license, "Licencia") + (d.pending ? '<p style="margin-top:12px">El comercio te va a enviar las que faltan.</p>' : "")) : box("Tu licencia", "<p>El comercio te la va a enviar" + (state.email ? " a " + esc(state.email) : "") + ". Tu pago ya está registrado.</p>");
     if (d.type === "digital" && d.text) return box("Tu compra", '<p class="co-secret">' + esc(d.text) + "</p>" + copyBtn(d.text, "Contenido"));
     if (d.type === "physical") return box("Entrega", "<p>El comercio coordina el envío" + (O.ship_to ? " a " + esc(O.ship_to) : "") + ".</p>");
     return "";
@@ -647,7 +695,7 @@
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
-    LINK = r.link; LINK.shipping = !!r.needs_shipping; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
+    LINK = r.link; LINK.shipping = !!r.needs_shipping; LINK.product = r.product || null; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
     $("[data-order-ref]").textContent = r.link.title;
     if (r.link.amount != null && !CHOICE) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();

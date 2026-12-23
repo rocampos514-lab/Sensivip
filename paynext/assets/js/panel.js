@@ -745,7 +745,24 @@
   };
   function productForm(p) {
     const isNew = !p;
-    const base = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: null, active: true, sold: 0, description: "", deliveryType: "none", deliveryUrl: "", deliveryText: "", licenses: [], used: 0 };
+    const base = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: null, active: true, sold: 0, description: "", deliveryType: "none", deliveryUrl: "", deliveryText: "", variants: [], askQuantity: false, licenses: [], used: 0 };
+    const codesOf = function (variant) { return base.licenses.filter(function (k) { return k.variant === variant; }).map(function (k) { return k.code; }).join("\n"); };
+    let seq = 0;
+    const money2 = function (v) { return v == null ? "" : String(v).replace(".", ","); };
+    // Una tarjeta por variante; según el tipo de entrega se muestran su enlace o sus licencias.
+    const variantRow = function (v, codes) {
+      const n = ++seq, f = "v" + n;
+      const price = function (cur, key, label) {
+        return '<div class="field"' + ((cur === "PYG" ? D.merchant.acceptsTransfer : D.merchant.acceptsBinance) ? "" : " hidden") + '><label for="' + f + key + '">' + label + '</label><input class="input" id="' + f + key + '" data-k="' + key + '" inputmode="decimal" data-rules="positive" placeholder="Importe del link" value="' + esc(money2(v[key])) + '"><span class="err" role="alert"></span></div>';
+      };
+      return '<fieldset class="variant" data-variant="' + esc(v.id) + '">' +
+        '<div class="field full"><label for="' + f + 'name">Nombre de la variante</label><input class="input" id="' + f + 'name" data-k="name" data-rules="required" maxlength="60" value="' + esc(v.name || "") + '"><span class="err" role="alert"></span></div>' +
+        price("PYG", "price", "Precio en Gs. (opcional)") + price("USD", "price_usd", "Precio en US$ (opcional)") +
+        '<div class="field full" data-v="link"><label for="' + f + 'url">Enlace que recibe el comprador</label><input class="input" id="' + f + 'url" data-k="url" type="url" placeholder="https://" value="' + esc(v.url || "") + '"><span class="err" role="alert"></span></div>' +
+        '<div class="field full" data-v="license"><label for="' + f + 'codes">Licencias de esta variante</label><textarea class="textarea mono" id="' + f + 'codes" data-k="codes" rows="4" spellcheck="false" autocapitalize="off" placeholder="Una por línea">' + esc(codes) + '</textarea><span class="err" role="alert"></span></div>' +
+        '<button class="btn-text danger" type="button" data-del-variant>Quitar variante</button></fieldset>';
+    };
+    const newVariant = function () { return { id: Math.random().toString(36).slice(2, 10), name: "" }; };
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
@@ -756,9 +773,12 @@
       field({ name: "description", label: "Descripción", type: "textarea", full: true, value: base.description || "", hint: "Se muestra en el link de pago." }) +
       field({ name: "deliveryType", label: "Qué se entrega", type: "select", full: true, rules: "required", value: base.deliveryType === "none" ? "" : base.deliveryType, options: [["", "Elegí una opción"], ["link", "Enlace"], ["license", "Licencias"], ["digital", "Otro producto digital"], ["physical", "Producto físico"]] }) +
       '<div class="field full" data-d="link" hidden><label for="f-deliveryUrl">Enlace que recibe el comprador</label><input class="input" id="f-deliveryUrl" name="deliveryUrl" type="url" placeholder="https://" value="' + esc(base.deliveryUrl) + '"><span class="hint">Se muestra solo después de verificar el pago.</span><span class="err" role="alert"></span></div>' +
-      '<div class="field full" data-d="license" hidden><label for="f-codes">Licencias disponibles</label><textarea class="textarea mono" id="f-codes" name="codes" rows="6" spellcheck="false" autocapitalize="off" placeholder="Una por línea">' + esc(base.licenses.map(function (k) { return k.code; }).join("\n")) + '</textarea><span class="hint">Una por línea. Cada comprador recibe una distinta' + (base.used ? " · ya se entregaron " + base.used : "") + '.</span><span class="err" role="alert"></span></div>' +
+      '<div class="field full" data-d="license" hidden><label for="f-codes">Licencias disponibles</label><textarea class="textarea mono" id="f-codes" name="codes" rows="6" spellcheck="false" autocapitalize="off" placeholder="Una por línea">' + esc(codesOf("")) + '</textarea><span class="hint">Una por línea. Cada comprador recibe una distinta' + (base.used ? " · ya se entregaron " + base.used : "") + '.</span><span class="err" role="alert"></span></div>' +
       '<div class="field full" data-d="digital" hidden><label for="f-deliveryText">Contenido que recibe el comprador</label><textarea class="textarea" id="f-deliveryText" name="deliveryText" rows="5" maxlength="4000" placeholder="Instrucciones, datos de acceso o enlaces de descarga">' + esc(base.deliveryText) + '</textarea><span class="hint">Se muestra solo después de verificar el pago.</span><span class="err" role="alert"></span></div>' +
       '<p class="muted full" data-d="physical" hidden style="margin:0;font-size:13.5px">Antes de pagar, el comprador carga su nombre, teléfono y dirección. Los ves en el detalle de la orden.</p>' +
+      '<label class="check full"><input type="checkbox" name="hasVariants"' + (base.variants.length ? " checked" : "") + "><span>El producto tiene variantes<small>Duración, talle, color… El comprador elige una antes de pagar.</small></span></label>" +
+      '<div class="full" data-variants hidden><div data-variant-list>' + base.variants.map(function (v) { return variantRow(v, codesOf(v.id)); }).join("") + '</div><button class="btn btn-ghost btn-sm" type="button" data-add-variant>' + ICON.plus + "Agregar variante</button></div>" +
+      '<label class="check full" data-qty-check><input type="checkbox" name="askQuantity"' + (base.askQuantity ? " checked" : "") + "><span>Ofrecer selector de cantidad<small>El comprador elige cuántas unidades paga.</small></span></label>" +
       '<label class="check full"><input type="checkbox" name="active"' + (base.active ? " checked" : "") + "><span>A la venta<small>Si lo pausás, sus links de pago dejan de aceptar órdenes.</small></span></label>" +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (isNew ? "Crear producto" : "Guardar") + "</button></div></form>",
       function (body) {
@@ -766,26 +786,67 @@
         const sku = body.querySelector('[name="sku"]');
         sku.addEventListener("input", function () { sku.value = sku.value.toUpperCase(); });
         const kind = body.querySelector('[name="deliveryType"]');
+        const has = body.querySelector('[name="hasVariants"]'), list = $("[data-variant-list]", body);
         const RULE = { link: ["deliveryUrl", "https"], license: ["codes", "required"], digital: ["deliveryText", "required"] };
         const showKind = function () {
-          $$("[data-d]", body).forEach(function (el) { el.hidden = el.dataset.d !== kind.value; });
+          const on = has.checked;
+          // Con variantes, el enlace y las licencias se cargan dentro de cada una.
+          $$("[data-d]", body).forEach(function (el) { el.hidden = el.dataset.d !== kind.value || (on && (kind.value === "link" || kind.value === "license")); });
           Object.keys(RULE).forEach(function (k) {
             const input = body.querySelector('[name="' + RULE[k][0] + '"]');
-            input.dataset.rules = k === kind.value && !(k === "license" && base.used) ? RULE[k][1] : "";
-            if (k !== kind.value) input.closest(".field").classList.remove("is-invalid");
+            input.dataset.rules = k === kind.value && !on && !(k === "license" && base.used) ? RULE[k][1] : "";
+            if (k !== kind.value || on) input.closest(".field").classList.remove("is-invalid");
           });
+          $("[data-variants]", body).hidden = !on;
+          $$("[data-variant]", list).forEach(function (row) {
+            $$("[data-v]", row).forEach(function (el) { el.hidden = el.dataset.v !== kind.value; });
+            row.querySelector('[data-k="name"]').dataset.rules = on ? "required" : "";
+            row.querySelector('[data-k="url"]').dataset.rules = on && kind.value === "link" ? "https" : "";
+            $$('[data-k^="price"]', row).forEach(function (i) { i.dataset.rules = on ? "positive" : ""; });
+          });
+          $("[data-qty-check]", body).hidden = kind.value === "link";
           // Con licencias, el stock es la cantidad de códigos disponibles.
           body.querySelector('[name="stock"]').closest(".field").hidden = kind.value === "license";
         };
+        const addVariant = function (codes) { list.insertAdjacentHTML("beforeend", variantRow(newVariant(), codes || "")); showKind(); };
         kind.addEventListener("change", showKind);
+        has.addEventListener("change", function () {
+          // Las licencias ya cargadas pasan a la primera variante para no perderlas.
+          if (has.checked && !list.children.length) addVariant(body.querySelector('[name="codes"]').value);
+          showKind();
+        });
+        $("[data-add-variant]", body).addEventListener("click", function () { addVariant(); list.lastElementChild.querySelector('[data-k="name"]').focus(); });
+        list.addEventListener("click", function (e) { const b = e.target.closest("[data-del-variant]"); if (b) b.closest("[data-variant]").remove(); });
+        list.addEventListener("input", function (e) { const f = e.target.closest(".field"); if (f) f.classList.remove("is-invalid"); });
         showKind();
         bindForm($("[data-prod-form]", body), async function (fd, form) {
           const price = Number(String(fd.get("price")).replace(/\./g, "").replace(",", "."));
           const draft = { id: isNew ? null : p.id, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim(),
             deliveryType: fd.get("deliveryType"), deliveryUrl: String(fd.get("deliveryUrl") || "").trim(), deliveryText: String(fd.get("deliveryText") || "").trim(), licenses: base.licenses, used: base.used };
+          const lines = function (t) { return String(t || "").split("\n").map(function (c) { return c.trim().slice(0, 500); }).filter(function (c, i, all) { return c && all.indexOf(c) === i; }); };
+          const rows = fd.get("hasVariants") ? $$("[data-variant]", form) : [];
+          if (fd.get("hasVariants") && !rows.length) { toast("Agregá al menos una variante", true); return; }
+          const val = function (row, k) { return row.querySelector('[data-k="' + k + '"]').value.trim(); };
+          draft.variants = rows.map(function (row) {
+            const v = { id: row.dataset.variant, name: val(row, "name"), price: null, price_usd: null };
+            if (val(row, "price")) v.price = Math.round(Number(val(row, "price").replace(/\./g, "").replace(",", ".")));
+            if (val(row, "price_usd")) v.price_usd = Math.round(Number(val(row, "price_usd").replace(",", ".")) * 100) / 100;
+            if (draft.deliveryType === "link") v.url = val(row, "url");
+            return v;
+          });
+          const names = draft.variants.map(function (v) { return v.name.toLowerCase(); });
+          if (names.some(function (n, i) { return names.indexOf(n) !== i; })) { toast("Hay dos variantes con el mismo nombre", true); return; }
+          draft.askQuantity = draft.deliveryType !== "link" && !!fd.get("askQuantity");
+          draft.hadOptions = base.variants.length > 0 || base.askQuantity;
           if (draft.deliveryType === "license") {
             draft.stock = null;
-            draft.codes = String(fd.get("codes") || "").split("\n").map(function (c) { return c.trim().slice(0, 500); }).filter(function (c, i, all) { return c && all.indexOf(c) === i; });
+            draft.codes = [];
+            const seen = [];
+            let repeated = false;
+            const push = function (variant, text) { lines(text).forEach(function (c) { if (seen.indexOf(c) >= 0) repeated = true; else { seen.push(c); draft.codes.push({ variant: variant, code: c }); } }); };
+            if (rows.length) rows.forEach(function (row) { push(row.dataset.variant, val(row, "codes")); });
+            else push("", fd.get("codes"));
+            if (repeated) { toast("Hay una licencia repetida en dos variantes", true); return; }
           }
           const r = await submitting(form, function () { return window.PN_API.saveProduct(draft); }, isNew ? "Producto creado" : "Producto actualizado", { "23505": "Ya tenés un producto con ese SKU." });
           if (!r.ok) return;
@@ -880,6 +941,10 @@
       };
       set("[data-delivery-product]", form.elements.productId, d === "product", "required");
       set("[data-delivery-url]", form.elements.redirectUrl, d === "url", "https");
+      const p = d === "product" && D.products.find(function (x) { return x.id === form.elements.productId.value; });
+      const fixed = !!p && (p.variants.length > 0 || p.askQuantity);
+      if (fixed && mode === "open") $('[data-amount-mode="fixed"]').click();
+      $('[data-amount-mode="open"]').disabled = fixed || pay === "choice";
     };
     const setOpen = function (v) { createBox.hidden = !v; toggle.setAttribute("aria-expanded", v); if (v) form.elements.title.focus(); };
     toggle.addEventListener("click", function () { setOpen(createBox.hidden); });
@@ -914,6 +979,7 @@
     // Al elegir un producto se completan concepto y precio.
     form.elements.productId.addEventListener("change", function () {
       const p = D.products.find(function (x) { return x.id === form.elements.productId.value; });
+      applyDelivery();
       if (!p) return;
       form.elements.title.value = p.name;
       if (!slugTouched) form.elements.slug.value = slugify(p.name);
@@ -1102,9 +1168,10 @@
     const d = o.delivery, s = o.shipping;
     if (!d) return "";
     let rows = "<dt>Tipo</dt><dd>" + (d.type === "redirect" ? "Redirección a un enlace" : deliveryName(d.type)) + "</dd>";
+    if (d.variant) rows += "<dt>Variante</dt><dd>" + esc(d.variant) + "</dd>";
     if (s) rows += "<dt>Recibe</dt><dd>" + esc(s.name) + '<br><span class="muted">' + esc(s.phone) + "</span></dd><dt>Dirección</dt><dd>" + esc(s.address) + ", " + esc(s.city) + "</dd>";
-    if (d.license) rows += '<dt>Licencia</dt><dd><span class="code-pill">' + esc(d.license) + "</span></dd>";
-    if (d.pending) rows += "<dt>Licencia</dt><dd>No quedaban licencias disponibles. Enviásela al cliente.</dd>";
+    if (d.license) rows += '<dt>Licencia</dt><dd><span class="code-pill" style="white-space:pre-wrap">' + esc(d.license) + "</span></dd>";
+    if (d.pending) rows += "<dt>Pendiente</dt><dd>No alcanzaron las licencias disponibles. Enviale al cliente las que faltan.</dd>";
     return '<div class="drawer-section"><h3>Entrega</h3><dl class="kv">' + rows + "</dl></div>";
   }
 

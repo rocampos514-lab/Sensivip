@@ -79,7 +79,7 @@
     };
   }
   function mapProduct(p, sold) {
-    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", licenses: [], used: 0 };
+    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", variants: p.variants || [], askQuantity: !!p.ask_quantity, licenses: [], used: 0 };
   }
   function mapLink(l, uses) {
     return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at, delivery: l.delivery || "none", productId: l.product_id || null, redirectUrl: l.redirect_url || "" };
@@ -140,11 +140,11 @@
     const plans = res[8].data.map(mapPlan), entities = res[9].data.map(mapEntity);
 
     // Licencias cargadas: disponibles (con su código) y cuántas ya se entregaron.
-    const lic = await db.from("product_licenses").select("id, product_id, code, order_id").eq("merchant_id", mid).order("created_at").limit(5000);
+    const lic = await db.from("product_licenses").select("*").eq("merchant_id", mid).order("created_at").limit(5000);
     const freeBy = {}, usedBy = {};
     (lic.data || []).forEach(function (k) {
       if (k.order_id) usedBy[k.product_id] = (usedBy[k.product_id] || 0) + 1;
-      else (freeBy[k.product_id] = freeBy[k.product_id] || []).push({ id: k.id, code: k.code });
+      else (freeBy[k.product_id] = freeBy[k.product_id] || []).push({ id: k.id, code: k.code, variant: k.variant || "" });
     });
 
     const soldBy = {}, usesBy = {};
@@ -270,17 +270,25 @@
     async saveProduct(p) {
       const row = { merchant_id: mid(), name: p.name, sku: p.sku || null, price: p.price, currency: p.currency, stock: p.stock, active: p.active, description: p.description || "" };
       if (p.deliveryType && p.deliveryType !== "none") Object.assign(row, { delivery_type: p.deliveryType, delivery_url: p.deliveryType === "link" ? p.deliveryUrl : null, delivery_text: p.deliveryType === "digital" ? p.deliveryText : null });
+      if ((p.variants || []).length || p.askQuantity || p.hadOptions) Object.assign(row, { variants: p.variants || [], ask_quantity: !!p.askQuantity });
       const q = p.id ? db.from("products").update(row).eq("id", p.id) : db.from("products").insert(row);
       const r = await ok(q.select().single());
       let licenses = p.licenses || [];
       if (p.codes) {
         // Se quitan las que el comerciante borró (solo si siguen libres) y se agregan las nuevas.
-        const gone = licenses.filter(function (k) { return p.codes.indexOf(k.code) < 0; }).map(function (k) { return k.id; });
-        const have = licenses.map(function (k) { return k.code; });
-        const add = p.codes.filter(function (c) { return have.indexOf(c) < 0; });
+        const key = function (k) { return k.variant + "\n" + k.code; };
+        const want = p.codes.map(key), have = licenses.map(key);
+        const gone = licenses.filter(function (k) { return want.indexOf(key(k)) < 0; }).map(function (k) { return k.id; });
+        const add = p.codes.filter(function (k) { return have.indexOf(key(k)) < 0; });
+        const byVariant = add.some(function (k) { return k.variant; });
         for (let i = 0; i < gone.length; i += 100) await ok(db.from("product_licenses").delete().in("id", gone.slice(i, i + 100)).is("order_id", null));
-        if (add.length) await ok(db.from("product_licenses").upsert(add.map(function (c) { return { merchant_id: mid(), product_id: r.id, code: c }; }), { onConflict: "product_id,code", ignoreDuplicates: true }));
-        licenses = await ok(db.from("product_licenses").select("id, code").eq("product_id", r.id).is("order_id", null).order("created_at"));
+        if (add.length) await ok(db.from("product_licenses").upsert(add.map(function (k) {
+          const row = { merchant_id: mid(), product_id: r.id, code: k.code };
+          if (byVariant) row.variant = k.variant;
+          return row;
+        }), { onConflict: "product_id,code", ignoreDuplicates: true }));
+        const free = await ok(db.from("product_licenses").select("*").eq("product_id", r.id).is("order_id", null).order("created_at"));
+        licenses = free.map(function (k) { return { id: k.id, code: k.code, variant: k.variant || "" }; });
       }
       return Object.assign(mapProduct(r, p.sold), { licenses: licenses, used: p.used || 0 });
     },

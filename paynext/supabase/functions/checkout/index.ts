@@ -60,17 +60,31 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
   }
   // Si el link entrega un producto, tiene que estar a la venta y quedar disponible.
   let needsShipping = false;
+  let product: Product | null = null;
   if (l.delivery === "product") {
     const { data: p } = l.product_id ? await db.from("products").select("*").eq("id", l.product_id).eq("merchant_id", m.id).maybeSingle() : { data: null };
     if (!p || !p.active) throw new Fail("link_not_found", 404);
+    const variants = (Array.isArray(p.variants) ? p.variants : []) as Variant[];
+    const free: Record<string, number> = {};
     if (p.delivery_type === "license") {
-      const { count } = await db.from("product_licenses").select("id", { count: "exact", head: true }).eq("product_id", p.id).is("order_id", null);
-      if (!count) throw new Fail("link_sold_out", 410);
-    } else if (p.stock !== null && p.stock <= 0) throw new Fail("link_sold_out", 410);
+      const { data: keys } = await db.from("product_licenses").select("*").eq("product_id", p.id).is("order_id", null).limit(5000);
+      for (const k of keys ?? []) free[k.variant ?? ""] = (free[k.variant ?? ""] ?? 0) + 1;
+    }
+    // Unidades que se pueden comprar de una vez (tope de 20).
+    const left = (variant: string) => Math.min(20, p.delivery_type === "license" ? free[variant] ?? 0 : p.stock ?? 20);
+    product = {
+      name: p.name, type: p.delivery_type, ask_quantity: !!p.ask_quantity && p.delivery_type !== "link",
+      variants: variants.map((v) => ({ id: v.id, name: v.name, price: v.price ?? null, price_usd: v.price_usd ?? null, url: v.url, available: left(v.id) })),
+      available: left(""),
+    };
+    if (product.variants.length ? product.variants.every((v) => v.available! < 1) : product.available < 1) throw new Fail("link_sold_out", 410);
     needsShipping = p.delivery_type === "physical";
   }
-  return { m, l, methods, needsShipping };
+  return { m, l, methods, needsShipping, product };
 }
+
+type Variant = { id: string; name: string; price?: number | null; price_usd?: number | null; url?: string; available?: number };
+type Product = { name: string; type: string; ask_quantity: boolean; variants: Variant[]; available: number };
 
 /** Datos de envío de un producto físico. */
 function shippingData(v: unknown) {
@@ -126,6 +140,7 @@ async function view(token: string) {
   data.return_url = po?.origin === "api" ? po.return_url : null;
   data.order_id = po ? "ord_" + po.number : null;
   data.merchant_reference = po?.merchant_reference ?? "";
+  data.qty = po?.qty ?? 1;
   // Lo que se entrega solo sale de la base cuando el pago está verificado.
   data.delivery = data.status === "verified" ? po?.delivery ?? null : null;
   data.delivery_type = po?.delivery?.type ?? null;
@@ -194,7 +209,7 @@ async function readWithModel(apiKey: string, bytes: Uint8Array): Promise<string 
 async function handle(body: Record<string, unknown>, req: Request) {
   switch (body.action) {
     case "link": {
-      const { m, l, methods, needsShipping } = await loadLink(body.merchant, body.link);
+      const { m, l, methods, needsShipping, product } = await loadLink(body.merchant, body.link);
       const { data: ic } = await db.from("platform_icons").select("key, icon_path");
       const icons: Record<string, string | null> = {};
       for (const r of ic ?? []) icons[r.key] = publicUrl("entity-icons", r.icon_path);
@@ -203,10 +218,13 @@ async function handle(body: Record<string, unknown>, req: Request) {
         merchant: { name: m.trade_name, logo: publicUrl("logos", m.logo_path) },
         link: { title: l.title, amount: l.amount, currency: l.currency, choice: !!l.choice, amount_usd: l.amount_usd },
         methods, expiry_min: m.order_expiry_min, needs_shipping: needsShipping,
+        // El enlace que entrega cada variante no sale hasta que el pago esté verificado.
+        product: product && (product.variants.length || product.ask_quantity)
+          ? { ...product, variants: product.variants.map(({ url: _url, ...v }) => v) } : null,
       };
     }
     case "open": {
-      const { m, l, methods, needsShipping } = await loadLink(body.merchant, body.link);
+      const { m, l, methods, needsShipping, product } = await loadLink(body.merchant, body.link);
       const method = body.method;
       if ((method !== "transfer" && method !== "binance") || !methods.includes(method as string)) throw new Fail("method_unavailable");
       const email = typeof body.email === "string" ? body.email.trim() : "";
@@ -214,6 +232,18 @@ async function handle(body: Record<string, unknown>, req: Request) {
       const shipping = needsShipping ? shippingData(body.shipping) : null;
       const cur = l.choice ? (method === "binance" ? "USD" : "PYG") : l.currency;
       let amount = (l.choice && method === "binance" ? l.amount_usd : l.amount) as number | null;
+      const variant = product?.variants.length ? product.variants.find((v) => v.id === body.variant) : undefined;
+      if (product?.variants.length && !variant) throw new Fail("invalid_variant");
+      // Una variante con precio propio solo se cobra en las monedas que tenga cargadas.
+      if (variant && (variant.price != null || variant.price_usd != null)) {
+        const own = cur === "USD" ? variant.price_usd : variant.price;
+        if (own == null) throw new Fail("method_unavailable");
+        amount = Number(own);
+      }
+      const qty = product?.ask_quantity && amount != null ? Number(body.qty ?? 1) : 1;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) throw new Fail("invalid_quantity");
+      if (product && qty > (variant ? variant.available! : product.available)) throw new Fail("not_enough_stock", 409);
+      if (amount != null) amount = Math.round(Number(amount) * qty * 100) / 100;
       if (amount == null) {
         amount = Number(body.amount);
         if (cur === "USD") {
@@ -226,10 +256,14 @@ async function handle(body: Record<string, unknown>, req: Request) {
       if ((count ?? 0) >= 100) throw new Fail("too_many_requests", 429);
       const { data, error } = await db.rpc("engine_create_order", {
         p_merchant: m.id, p_method: method, p_amount: amount, p_currency: cur, p_link: l.id,
-        p_product_name: l.title, p_customer_email: email,
+        p_product_name: variant ? `${l.title} · ${variant.name}` : l.title, p_customer_email: email, p_qty: qty,
       });
       if (error) throw new Fail(/quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0] ?? "order_failed");
       if (shipping) await db.from("orders").update({ shipping }).eq("public_token", data.token);
+      if (variant) {
+        const { data: po } = await db.from("orders").select("delivery").eq("public_token", data.token).maybeSingle();
+        if (po?.delivery) await db.from("orders").update({ delivery: { ...po.delivery, variant: variant.name, variant_id: variant.id, ...(po.delivery.type === "link" ? { url: variant.url } : {}) } }).eq("public_token", data.token);
+      }
       return await view(data.token).then((v) => ({ token: data.token, order: v }));
     }
     case "view":
