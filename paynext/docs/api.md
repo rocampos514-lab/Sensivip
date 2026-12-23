@@ -47,7 +47,7 @@ En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu 
 | `reference` | texto, hasta 64 | Tu número de pedido. No puede haber dos órdenes abiertas con la misma referencia. |
 | `customer` | objeto | `name` (hasta 80) y `email` del comprador. Los dos son opcionales. |
 | `return_url` | URL https | A dónde vuelve el comprador con el botón «Volver al comercio». |
-| `expires_in` | entero | Minutos hasta el vencimiento, de 5 a 1.440. Si no lo enviás, se usa el plazo de tu comercio (8 minutos por defecto). |
+| `expires_in` | entero | Minutos hasta el vencimiento, de 5 a 1.440. Si no lo enviás, se usa el plazo de tu comercio (15 minutos por defecto). |
 
 Paynext no convierte monedas. Si tu tienda ofrece los dos medios, calculá el monto en la moneda del medio elegido antes de crear la orden.
 
