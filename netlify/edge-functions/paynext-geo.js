@@ -2,7 +2,7 @@
 export default async (request, context) => {
   const g = context.geo || {};
   return Response.json(
-    { city: g.city || "", country: (g.country && g.country.name) || "" },
+    { country: (g.country && g.country.name) || "" },
     { headers: { "Cache-Control": "no-store" } }
   );
 };

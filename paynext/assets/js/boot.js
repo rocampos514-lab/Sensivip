@@ -24,7 +24,7 @@
 
   /* Mantiene al día la actividad de la sesión y la cierra acá si la cerraron desde otro equipo. */
   async function watchSession(db) {
-    let place = { city: "", country: "" };
+    let place = { country: "" };
     let ready;
     window.PN_SESSION_READY = new Promise(function (done) { ready = done; });
     try {
@@ -33,7 +33,7 @@
     } catch (e) { /* sin ubicación */ }
     const beat = async function () {
       if (document.hidden) return;
-      const r = await db.rpc("touch_session", { p_city: place.city || "", p_country: place.country || "", p_device: deviceId() });
+      const r = await db.rpc("touch_session", { p_city: "", p_country: place.country || "", p_device: deviceId() });
       if (!r.error && r.data === false) await db.auth.signOut({ scope: "local" });
     };
     beat().finally(ready);

@@ -1400,7 +1400,7 @@
     window.PN_API.sessions().then(function (rows) {
       list.innerHTML = rows.map(function (s) {
         const d = deviceOf(s.user_agent || "");
-        const place = [s.city, s.country].filter(Boolean).join(", ") || "Ubicación no disponible";
+        const place = s.country || "Ubicación no disponible";
         return '<li><span class="s-icon">' + (d.mobile ? ICON.phone : ICON.desktop) + '</span><div class="s-main">' +
           "<strong>" + esc(d.name) + "</strong>" + (s.is_current ? '<span class="s-current">Actual</span>' : "") +
           "<small>" + esc(place) + (s.ip ? ' · IP <span class="mono">' + esc(s.ip) + "</span>" : "") + "</small>" +
