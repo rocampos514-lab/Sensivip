@@ -135,28 +135,34 @@ function b64(b: Uint8Array): string {
 }
 
 async function readWithModel(apiKey: string, bytes: Uint8Array): Promise<string | null> {
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 35000);
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 75000);
+  // Es una transcripción: con poco razonamiento responde mucho antes. Si el modelo configurado no admite el parámetro, se repite sin él.
+  const ask = (reasoning: boolean) => fetch("https://api.openai.com/v1/responses", {
+    method: "POST", signal: ctl.signal,
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: Deno.env.get("OPENAI_VISION_MODEL") || "gpt-6.1-terra", store: false, max_output_tokens: 4000,
+      ...(reasoning ? { reasoning: { effort: "low" } } : {}),
+      input: [{ role: "user", content: [
+        { type: "input_text", text: buildPrompt() },
+        { type: "input_image", image_url: "data:image/jpeg;base64," + b64(bytes), detail: "original" },
+      ] }],
+      text: { format: { type: "json_schema", name: "bank_transfer_receipt", strict: true, schema: SCHEMA } },
+    }),
+  });
   try {
-    const r = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST", signal: ctl.signal,
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: Deno.env.get("OPENAI_VISION_MODEL") || "gpt-6.1-terra", store: false, max_output_tokens: 1200,
-        input: [{ role: "user", content: [
-          { type: "input_text", text: buildPrompt() },
-          { type: "input_image", image_url: "data:image/jpeg;base64," + b64(bytes), detail: "original" },
-        ] }],
-        text: { format: { type: "json_schema", name: "bank_transfer_receipt", strict: true, schema: SCHEMA } },
-      }),
-    });
+    let r = await ask(true);
+    if (r.status === 400) r = await ask(false);
     if (!r.ok) { console.error("openai status", r.status); if (r.status === 401) throw new Fail("receipts_unavailable", 503); if (r.status === 429) throw new Fail("receipts_busy", 503); return null; }
     const j = await r.json();
-    if (j.status !== "completed") return null;
+    if (j.status !== "completed") { console.error("openai incomplete", j.status, j.incomplete_details?.reason); return null; }
     for (const item of j.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") return c.text as string;
     return null;
   } catch (e) {
     if (e instanceof Fail) throw e;
     console.error("openai error", e instanceof Error ? e.name : "error");
+    // La demora es del servicio de lectura, no de la imagen del comprador.
+    if (e instanceof Error && e.name === "AbortError") throw new Fail("receipts_slow", 503);
     return null;
   } finally { clearTimeout(timer); }
 }

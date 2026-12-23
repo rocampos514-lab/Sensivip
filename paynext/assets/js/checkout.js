@@ -262,6 +262,7 @@
     receipt_payer_name: "No se ve tu nombre completo en el comprobante. Subí una captura donde aparezca.",
     receipt_identifier: "No se ve el número de tu cuenta de origen en el comprobante. Subí una captura donde aparezca.",
     receipts_unavailable: "La lectura de comprobantes no está disponible en este momento. Intentá de nuevo en unos minutos.",
+    receipts_slow: "La lectura tardó más de lo normal. Tu imagen está bien: tocá «Verificar pago» de nuevo.",
     receipts_busy: "Hay mucha demanda ahora. Probá de nuevo en un momento.",
     too_many_attempts: "Llegaste al máximo de intentos para esta orden. Si ya transferiste, avisale al comercio.",
     order_closed: "Esta orden ya no admite comprobantes.",
