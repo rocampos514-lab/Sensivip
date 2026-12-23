@@ -273,6 +273,17 @@
       if ((p.variants || []).length || p.askQuantity || p.hadOptions) Object.assign(row, { variants: p.variants || [], ask_quantity: !!p.askQuantity });
       const q = p.id ? db.from("products").update(row).eq("id", p.id) : db.from("products").insert(row);
       const r = await ok(q.select().single());
+      // Los links que venden este producto cobran su precio actual (los de monto libre quedan igual).
+      if (p.id && !(p.variants || []).length) {
+        const sync = function (change, column, value) {
+          return ok(db.from("payment_links").update(change).eq("product_id", r.id).eq("delivery", "product").eq(column, value).not("amount", "is", null));
+        };
+        if (p.currency === "PYG") await sync({ amount: p.price }, "currency", "PYG");
+        else {
+          await sync({ amount: p.price }, "currency", "USD");
+          await sync({ amount_usd: p.price }, "choice", true);
+        }
+      }
       let licenses = p.licenses || [];
       if (p.codes) {
         // Se quitan las que el comerciante borró (solo si siguen libres) y se agregan las nuevas.
