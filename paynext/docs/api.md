@@ -116,13 +116,13 @@ Usá `checkout_url` tal como llega, sin armarla ni modificarla. Solo está prese
 
 Si cargaste tus productos en Paynext, podés vender por `product_id`: el precio lo calcula Paynext, controla el stock y entrega lo que corresponda cuando el pago se verifica.
 
-El `product_id` y el `variant_id` se copian desde el panel, al editar el producto, o se consultan por API.
+El `product_id` y el `variant_id` son números de 6 dígitos. Se copian desde el panel, al editar el producto, o se consultan por API.
 
 `GET /products` devuelve `{ "data": [ … ] }` con tus productos a la venta (hasta 200). `GET /products/{id}` devuelve uno.
 
 ```json
 {
-  "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
+  "id": "100001",
   "name": "Licencia Pro",
   "description": null,
   "type": "license",
@@ -130,7 +130,7 @@ El `product_id` y el `variant_id` se copian desde el panel, al editar el product
   "price_usd": null,
   "available": null,
   "variants": [
-    { "id": "k3f9a2xq", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
+    { "id": "482913", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
   ]
 }
 ```
@@ -154,8 +154,8 @@ curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders
   -H "Content-Type: application/json" \
   -d '{
     "method": "transfer",
-    "product_id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
-    "variant_id": "k3f9a2xq",
+    "product_id": "100001",
+    "variant_id": "482913",
     "quantity": 2,
     "reference": "PED-10434"
   }'
@@ -168,7 +168,7 @@ El comprador ve su compra en la página de Paynext cuando el pago se verifica. T
   "id": "ord_10434",
   "status": "verified",
   "amount": 80000,
-  "product": { "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10", "name": "Licencia Pro · 7 días", "variant_id": "k3f9a2xq", "quantity": 2 },
+  "product": { "id": "100001", "name": "Licencia Pro · 7 días", "variant_id": "482913", "quantity": 2 },
   "delivery": { "type": "license", "licenses": ["AAAA-1111", "BBBB-2222"], "pending": false }
 }
 ```

@@ -51,7 +51,7 @@ async function checkIp(req: Request, merchantId: string) {
   }
 }
 
-const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token, product_id, product_name, qty, delivery, shipping";
+const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token, product_id, product_name, qty, delivery, shipping, products!product_id(*)";
 
 // deno-lint-ignore no-explicit-any
 function shape(o: any) {
@@ -61,7 +61,7 @@ function shape(o: any) {
     customer: { name: o.customer_name || null, email: o.customer_email || null },
     created_at: o.created_at, expires_at: o.expires_at,
   };
-  if (o.product_id) out.product = { id: productId(o.product_id), name: o.product_name, variant_id: o.delivery?.variant_id ?? null, quantity: o.qty };
+  if (o.product_id) out.product = { id: productId(o.products), name: o.product_name, variant_id: o.delivery?.variant_id ?? null, quantity: o.qty };
   if (o.shipping) out.shipping = o.shipping;
   // Lo entregado solo se informa con el pago verificado.
   const d = o.delivery;
@@ -91,8 +91,9 @@ function validReturnUrl(v: unknown): string | null {
   return u.toString();
 }
 
-const productId = (uuid: string) => "prod_" + uuid.replace(/-/g, "");
-const PRODUCT_ID = /^prod_([a-f0-9]{32})$/;
+// ID numérico corto que ve el comercio (products.code).
+const productId = (p: { code?: number } | null | undefined) => p?.code != null ? String(p.code) : null;
+const PRODUCT_ID = /^\d{6,9}$/;
 const PRODUCT_COLS = "*";
 const MAX_QTY = 20;
 
@@ -134,7 +135,7 @@ async function shapeProducts(rows: Product[]) {
     const left = (v: string) => p.delivery_type === "license" ? free[p.id + ":" + v] ?? 0 : p.stock ?? null;
     const variants = variantsOf(p);
     return {
-      id: productId(p.id), name: p.name, description: p.description || null, type: p.delivery_type ?? "none",
+      id: productId(p), name: p.name, description: p.description || null, type: p.delivery_type ?? "none",
       price_pyg: variants.length ? null : unitPrice(p, undefined, "PYG"),
       price_usd: variants.length ? null : unitPrice(p, undefined, "USD"),
       available: variants.length ? null : left(""),
@@ -144,9 +145,9 @@ async function shapeProducts(rows: Product[]) {
 }
 
 async function findProduct(merchantId: string, id: unknown): Promise<Product> {
-  const m = typeof id === "string" ? PRODUCT_ID.exec(id) : null;
-  if (!m) throw new ApiError(404, "not_found", "El producto no existe.", "product_id");
-  const { data } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("id", m[1]).eq("active", true).maybeSingle();
+  const code = typeof id === "number" || typeof id === "string" ? String(id) : "";
+  if (!PRODUCT_ID.test(code)) throw new ApiError(404, "not_found", "El producto no existe.", "product_id");
+  const { data } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("code", Number(code)).eq("active", true).maybeSingle();
   if (!data) throw new ApiError(404, "not_found", "El producto no existe o está pausado.", "product_id");
   return data;
 }
@@ -168,7 +169,7 @@ async function productOrder(merchantId: string, body: Record<string, unknown>, a
   const variants = variantsOf(p);
   let v: Variant | undefined;
   if (variants.length) {
-    v = variants.find((x) => x.id === body.variant_id);
+    v = variants.find((x) => x.id === String(body.variant_id));
     if (!v) throw new ApiError(400, "invalid_request", "Este producto necesita un variant_id válido.", "variant_id");
   } else if (body.variant_id != null && body.variant_id !== "") {
     throw new ApiError(400, "invalid_request", "Este producto no tiene variantes.", "variant_id");

@@ -87,10 +87,10 @@ $order = json_decode(curl_exec($ch), true);
 <p>Usá <code>checkout_url</code> tal como llega, sin armarla ni modificarla. Solo está presente mientras la orden está <code>pending</code>.</p>
 </section><section id="vender-productos"><h2>Vender productos</h2>
 <p>Si cargaste tus productos en Paynext, podés vender por <code>product_id</code>: el precio lo calcula Paynext, controla el stock y entrega lo que corresponda cuando el pago se verifica.</p>
-<p>El <code>product_id</code> y el <code>variant_id</code> se copian desde el panel, al editar el producto, o se consultan por API.</p>
+<p>El <code>product_id</code> y el <code>variant_id</code> son números de 6 dígitos. Se copian desde el panel, al editar el producto, o se consultan por API.</p>
 <p><code>GET /products</code> devuelve <code>{ "data": [ … ] }</code> con tus productos a la venta (hasta 200). <code>GET /products/{id}</code> devuelve uno.</p>
 <div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{
-  "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
+  "id": "100001",
   "name": "Licencia Pro",
   "description": null,
   "type": "license",
@@ -98,7 +98,7 @@ $order = json_decode(curl_exec($ch), true);
   "price_usd": null,
   "available": null,
   "variants": [
-    { "id": "k3f9a2xq", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
+    { "id": "482913", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
   ]
 }</code></pre></div>
 <p><code>type</code> es <code>link</code>, <code>license</code>, <code>digital</code>, <code>physical</code> o <code>none</code>. Si el producto tiene variantes, el precio y la disponibilidad están en cada una. <code>available</code> en <code>null</code> significa que no se controla stock.</p>
@@ -110,8 +110,8 @@ $order = json_decode(curl_exec($ch), true);
   -H "Content-Type: application/json" \
   -d '{
     "method": "transfer",
-    "product_id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10",
-    "variant_id": "k3f9a2xq",
+    "product_id": "100001",
+    "variant_id": "482913",
     "quantity": 2,
     "reference": "PED-10434"
   }'</code></pre></div>
@@ -120,7 +120,7 @@ $order = json_decode(curl_exec($ch), true);
   "id": "ord_10434",
   "status": "verified",
   "amount": 80000,
-  "product": { "id": "prod_3f9a1c0e5b7d4a2f9c8e1d6b4a7f2c10", "name": "Licencia Pro · 7 días", "variant_id": "k3f9a2xq", "quantity": 2 },
+  "product": { "id": "100001", "name": "Licencia Pro · 7 días", "variant_id": "482913", "quantity": 2 },
   "delivery": { "type": "license", "licenses": ["AAAA-1111", "BBBB-2222"], "pending": false }
 }</code></pre></div>
 <p>Según el tipo, <code>delivery</code> trae <code>licenses</code>, <code>url</code> o <code>content</code>. <code>pending</code> en <code>true</code> indica que faltaron licencias y tenés que enviarlas vos. El webhook no incluye estos datos: cuando llegue <code>order.verified</code>, consultá la orden.</p>

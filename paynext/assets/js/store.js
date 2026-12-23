@@ -79,7 +79,7 @@
     };
   }
   function mapProduct(p, sold) {
-    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", variants: p.variants || [], askQuantity: !!p.ask_quantity, licenses: [], used: 0 };
+    return { id: p.id, code: p.code || null, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", variants: p.variants || [], askQuantity: !!p.ask_quantity, licenses: [], used: 0 };
   }
   function mapLink(l, uses) {
     return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at, delivery: l.delivery || "none", productId: l.product_id || null, redirectUrl: l.redirect_url || "" };

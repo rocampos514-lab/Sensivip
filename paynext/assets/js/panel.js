@@ -768,10 +768,16 @@
     const idLine = function (label, value) {
       return '<div class="full id-line"><span>' + label + '</span><code>' + esc(value) + '</code><button class="copy-btn" type="button" data-copy-id="' + esc(value) + '" aria-label="Copiar ' + label + '">' + ICON.copy + "</button></div>";
     };
-    const newVariant = function () { return { id: Math.random().toString(36).slice(2, 10), name: "" }; };
+    // ID de 6 dígitos, sin repetir dentro del producto.
+    const newVariant = function () {
+      const used = $$("[data-variant]", document).map(function (row) { return row.dataset.variant; });
+      let id;
+      do { id = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000); } while (used.indexOf(id) >= 0);
+      return { id: id, name: "" };
+    };
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
-      (isNew ? "" : idLine("product_id", "prod_" + p.id.replace(/-/g, ""))) +
+      (isNew || !p.code ? "" : idLine("product_id", p.code)) +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
       field({ name: "sku", label: "SKU", value: base.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
       field({ name: "stock", label: "Stock", value: base.stock == null ? "" : base.stock, rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si no controlás stock" }) +
