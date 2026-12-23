@@ -553,3 +553,9 @@ svg { flex: none; }
 .bell-item.is-new { background: rgba(10, 80, 255, .045); box-shadow: inset 3px 0 0 var(--blue); }
 @media (hover: hover) { .bell-item:hover { background: var(--paper); } }
 .bell-empty { margin: 0; padding: 28px 16px; text-align: center; font-size: 14px; color: var(--ink-3); }
+@media (max-width: 720px) {
+  /* En teléfonos el panel se ancla a la barra superior, centrado, y no al ícono. */
+  .bell { position: static; }
+  .bell-pop { left: 12px; right: 12px; top: calc(100% + 8px); width: auto; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overscroll-behavior: contain; }
+}
+.bell-item { overflow-wrap: anywhere; }
