@@ -1,7 +1,7 @@
 // API pública del checkout del comprador. No exige sesión: el comprador solo conoce el token de su orden.
 // Toda la lógica de negocio vive en las funciones engine_* de la base (solo ejecutables con service_role).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildPrompt, judge, parseExtraction, SCHEMA } from "./receipt.ts";
+import { buildPrompt, judge, parseExtraction, phoneNumber, SCHEMA, words } from "./receipt.ts";
 import { fetchTransactions, matchTransaction, TX_ID } from "./binance.ts";
 
 const ALLOWED = [
@@ -247,8 +247,16 @@ async function handle(body: Record<string, unknown>, req: Request) {
       const { data: o } = await db.from("orders").select("id, merchant_id, amount, status, method, expires_at").eq("public_token", t).maybeSingle();
       if (!o) throw new Fail("order_not_found", 404);
       if (o.method !== "transfer" || o.status !== "pending" || new Date(o.expires_at) < new Date()) throw new Fail("order_closed");
-      const { data: ent } = await db.from("bank_entities").select("id").eq("id", body.entity).eq("active", true).maybeSingle();
+      const { data: ent } = await db.from("bank_entities").select("id, payer_id_kind").eq("id", body.entity).eq("active", true).maybeSingle();
       if (!ent) throw new Fail("invalid_entity");
+      let payer: { phone: string; name: string } | undefined;
+      if (ent.payer_id_kind === "phone_last4") {
+        const phone = phoneNumber(body.phone);
+        const name = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim() : "";
+        if (!phone) throw new Fail("invalid_phone");
+        if (name.length > 80 || words(name).length < 2) throw new Fail("invalid_payer_name");
+        payer = { phone, name };
+      }
       const { data: acct } = await db.from("bank_accounts").select("holder, number").eq("merchant_id", o.merchant_id).eq("bank", "Solar Banco").eq("active", true).order("created_at").limit(1).maybeSingle();
       if (!acct) throw new Fail("method_unavailable");
       // Tope de lecturas por orden (cada una cuesta). El incremento es atómico.
@@ -257,7 +265,7 @@ async function handle(body: Record<string, unknown>, req: Request) {
       const text = await readWithModel(apiKey, bytes);
       const x = text ? parseExtraction(text) : null;
       if (!x) throw new Fail("receipt_unreadable");
-      const v = judge(x, { amount: Number(o.amount), holder: acct.holder, number: acct.number });
+      const v = judge(x, { amount: Number(o.amount), holder: acct.holder, number: acct.number }, payer);
       if (!v.ok) throw new Fail("receipt_" + v.reason, 422);
       const path = `${o.merchant_id}/${o.id}.jpg`;
       const up = await db.storage.from("receipts").upload(path, bytes, { contentType: "image/jpeg", upsert: true });

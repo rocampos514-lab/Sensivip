@@ -128,7 +128,18 @@ export function parseAmount(s: string | null): number | null {
 
 export type Verdict = { ok: true; identifier: string; payerName: string; destAccount: "match" | "unknown" } | { ok: false; reason: string };
 
-export function judge(x: Extraction, o: { amount: number; holder: string; number: string }): Verdict {
+/** Celular paraguayo en formato local (09XXXXXXXX), o null. Acepta +595, espacios y guiones. */
+export function phoneNumber(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 30) return null;
+  const d = v.replace(/[\s().+-]/g, "").replace(/^595/, "0").replace(/^9/, "09");
+  return /^09\d{8}$/.test(d) ? d : null;
+}
+
+/**
+ * `payer` llega en las billeteras telefónicas (Tigo Money): su comprobante no identifica a quien envía,
+ * así que el teléfono y el nombre los declara el comprador y la base los compara con el aviso de Solar.
+ */
+export function judge(x: Extraction, o: { amount: number; holder: string; number: string }, payer?: { phone: string; name: string }): Verdict {
   const f = (k: typeof FIELDS[number]) => x[k].readability === "unreadable" ? null : x[k].value;
   const status = norm(x.receipt_status.value ?? "");
   if (/rechaz|fallid|error|anulad|denegad/.test(status)) return { ok: false, reason: "status" };
@@ -138,10 +149,12 @@ export function judge(x: Extraction, o: { amount: number; holder: string; number
   const dEnt = f("destination_entity");
   if (dEnt && !/solar/.test(norm(dEnt))) return { ok: false, reason: "destination_bank" };
   const dName = f("destination_name");
-  if (!dName) return { ok: false, reason: "unreadable" };
-  if (!namesCompatible(dName, o.holder)) return { ok: false, reason: "destination_name" };
+  if (!dName && !payer) return { ok: false, reason: "unreadable" };
+  if (dName && !namesCompatible(dName, o.holder)) return { ok: false, reason: "destination_name" };
   const acc = accountCompatible(f("destination_account_visible"), o.number);
   if (acc === "mismatch") return { ok: false, reason: "destination_account" };
+  // El aviso trae el teléfono precedido por un código: se compara por sus últimos 9 dígitos.
+  if (payer) return { ok: true, identifier: "*" + payer.phone.slice(1), payerName: payer.name, destAccount: acc };
   const payerName = f("payer_name");
   if (!payerName || words(payerName).length < 2) return { ok: false, reason: "payer_name" };
   const identifier = deriveIdentifier(f("source_identifier_visible"));

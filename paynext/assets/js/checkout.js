@@ -58,6 +58,8 @@
     invalid_email: "Revisá el correo, parece incompleto.",
     invalid_amount: "Ingresá un monto válido, desde Gs. 1.000.",
     invalid_identifier: "Revisá el dato de tu cuenta.",
+    invalid_phone: "Ingresá tu número de celular completo, por ejemplo 0981 123 456.",
+    invalid_payer_name: "Ingresá tu nombre y apellido.",
     invalid_entity: "Elegí el banco desde el que transferís.",
     too_many_requests: "Hay muchas operaciones en curso. Probá de nuevo en unos minutos.",
     order_not_found: "No encontramos esta orden."
@@ -270,7 +272,7 @@
   };
 
   steps.transfer = function () {
-    const a = O.receiving, ent = state.entity;
+    const a = O.receiving, ent = state.entity, byPhone = ent.kind === "phone_last4";
     render("transfer",
       back("bank") + "<h1>Transferí a esta cuenta</h1><p class=\"lede\">Enviá el monto exacto desde " + esc(ent.name) + " y subí la captura del comprobante.</p>" +
       '<div class="co-block"><dl class="co-pay-data"><div class="co-pd-head">' + (ICONS.solar ? '<span class="co-bank-mono" aria-hidden="true" style="background:url(' + esc(ICONS.solar) + ') center/cover no-repeat;color:transparent"></span>' : '<span class="co-bank-mono">SB</span>') + "<div><strong>" + esc(SOLAR) + "</strong><small>" + esc(a.type || "Cuenta") + " en guaraníes</small></div></div>" +
@@ -280,16 +282,22 @@
       '<div class="co-pd-row"><dt>Titular</dt><dd>' + esc(a.holder) + "</dd>" + copyBtn(a.holder, "Titular") + "</div>" +
       (a.document ? '<div class="co-pd-row"><dt>Cédula</dt><dd class="num">' + esc(a.document) + "</dd>" + copyBtn(a.document, "Cédula") + "</div>" : "") +
       "</dl></div>" +
-      '<form novalidate data-form><p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
+      '<form novalidate data-form>' + (byPhone ?
+        '<p class="co-section-label">Datos de quien envía</p>' +
+        '<div class="field"><label for="payer-phone">Número de tu ' + esc(ent.name.replace(/^Billetera /, "")) + '</label><input class="input" id="payer-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="0981 123 456" value="' + esc(state.phone || "") + '"><p class="err" role="alert"></p></div>' +
+        '<div class="field" style="margin-top:14px"><label for="payer-name">Nombre y apellido</label><input class="input" id="payer-name" name="payer" autocomplete="name" value="' + esc(state.payerName || "") + '"><p class="err" role="alert"></p></div>' : "") +
+      '<p class="co-section-label">Comprobante de la transferencia</p><div data-file-slot></div>' +
       '<p class="co-err" data-err role="alert"></p>' +
       '<div class="co-rules"><h2>Para tener en cuenta</h2><ul>' +
-      "<li>Se tienen que ver el nombre y el número de cuenta de quien envía y de quien recibe.</li>" +
+      (byPhone ? "<li>El número y el nombre tienen que ser los de la billetera desde la que enviás.</li><li>El comprobante tiene que verse completo, con el monto y la fecha.</li>"
+        : "<li>Se tienen que ver el nombre y el número de cuenta de quien envía y de quien recibe.</li>") +
       "<li>El monto transferido debe ser exactamente <strong>" + money(total, "PYG") + "</strong>, ni más ni menos.</li>" +
       "</ul><p>Subir comprobantes falsos o manipulados constituye fraude electrónico y será penalizado conforme a la ley.</p></div>" +
       '<div class="co-actions"><button class="btn btn-primary" type="submit">Verificar pago</button></div>' +
-      '<p class="co-fine">Leemos tu nombre, tu cuenta y el destino del comprobante y confirmamos el pago con el aviso de Solar Banco.</p></form>',
+      '<p class="co-fine">' + (byPhone ? "Leemos el comprobante y confirmamos tu número y tu nombre" : "Leemos tu nombre, tu cuenta y el destino del comprobante y confirmamos el pago") + ' con el aviso de Solar Banco.</p></form>',
       function (root) {
         bindCopy(root);
+        $$(".field input", root).forEach(function (i) { i.addEventListener("input", function () { i.closest(".field").classList.remove("is-invalid"); i.removeAttribute("aria-invalid"); }); });
         const slot = $("[data-file-slot]", root), form = $("[data-form]", root), btn = $("button[type=submit]", form);
         let picked = state.picked || null, thumb = state.thumb || null;
         const showErr = function (m) { fail(root, m); const d = $(".co-drop", slot); if (d) d.classList.toggle("is-invalid", !!m); };
@@ -319,8 +327,23 @@
         if (state.error) { showErr(state.error); state.error = ""; }
         form.addEventListener("submit", function (e) {
           e.preventDefault();
+          const extra = {};
+          if (byPhone) {
+            const tel = form.elements.phone, who = form.elements.payer;
+            state.phone = tel.value.trim(); state.payerName = who.value.replace(/\s+/g, " ").trim();
+            const check = function (input, bad, msg) {
+              const box = input.closest(".field");
+              box.classList.toggle("is-invalid", bad); input.setAttribute("aria-invalid", bad);
+              $(".err", box).textContent = bad ? msg : "";
+              return !bad;
+            };
+            const okTel = check(tel, !/^(0|595)?9\d{8}$/.test(state.phone.replace(/[\s().+-]/g, "")), "Ingresá tu número de celular completo, por ejemplo 0981 123 456.");
+            const okName = check(who, state.payerName.split(" ").length < 2, "Ingresá tu nombre y apellido.");
+            if (!okTel || !okName) { (okTel ? who : tel).focus(); return; }
+            extra.phone = state.phone; extra.name = state.payerName;
+          }
           if (!picked) { showErr("Subí el comprobante para que podamos verificar el pago."); return; }
-          steps.verify(api({ action: "receipt", token: orderToken, entity: ent.id, image: picked.base64 }));
+          steps.verify(api(Object.assign({ action: "receipt", token: orderToken, entity: ent.id, image: picked.base64 }, extra)));
         });
       });
   };
