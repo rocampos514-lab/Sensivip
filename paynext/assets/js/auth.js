@@ -226,7 +226,7 @@
   views.registro = function () {
     document.title = "Crear cuenta · Paynext";
     render(
-      "<h1>Creá la cuenta de tu comercio</h1><p class=\"lede\">Sin costo de alta. Pagás solo por cada pago verificado.</p>" +
+      "<h1>Creá la cuenta de tu comercio</h1><p class=\"lede\">Sin costo de alta. Pagás un plan mensual según cuánto cobrás.</p>" +
       '<div style="margin-top:24px"><button class="au-google" type="button" data-google>' + GOOGLE + "Registrarme con Google</button></div>" +
       '<div class="au-or">o con tu correo</div>' +
       '<form novalidate data-form>' +
@@ -234,7 +234,7 @@
       field({ name: "store", label: "Nombre del comercio", auto: "organization", hint: "Lo verán tus clientes al pagar." }) +
       field({ name: "email", label: "Correo", type: "email", auto: "email", mode: "email", placeholder: "nombre@comercio.com" }) +
       field({ name: "password", label: "Contraseña", type: "password", auto: "new-password", after: STRENGTH, hint: '<span data-strength-label>Mínimo 10 caracteres. Combiná letras, números y símbolos.</span>' }) +
-      '<div><label class="check au-terms"><input type="checkbox" name="terms" data-required-check><span>Acepto los <a href="#">términos del servicio</a> y la <a href="#">política de privacidad</a>.</span></label><p class="au-otp-err" data-terms-err role="alert" style="margin-top:6px">Necesitamos que aceptes los términos para crear la cuenta.</p></div>' +
+      '<div><label class="check au-terms"><input type="checkbox" name="terms" data-required-check><span>Acepto los <a href="../../terminos/" target="_blank" rel="noopener">términos del servicio</a> y la <a href="../../privacidad/" target="_blank" rel="noopener">política de privacidad</a>.</span></label><p class="au-otp-err" data-terms-err role="alert" style="margin-top:6px">Necesitamos que aceptes los términos para crear la cuenta.</p></div>' +
       '<button class="btn btn-primary au-submit" type="submit">Crear cuenta</button></form>' +
       '<p class="au-switch">¿Ya tenés cuenta? <a class="au-link" href="#ingresar">Ingresá</a></p>',
       function (root) {
