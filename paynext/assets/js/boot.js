@@ -10,6 +10,25 @@
     boot.querySelector("[data-retry]").addEventListener("click", function () { location.reload(); });
   }
 
+  /* Mantiene al día la actividad de la sesión y la cierra acá si la cerraron desde otro equipo. */
+  async function watchSession(db) {
+    let place = { city: "", country: "" };
+    let ready;
+    window.PN_SESSION_READY = new Promise(function (done) { ready = done; });
+    try {
+      const r = await fetch("/paynext/geo", { cache: "no-store" });
+      if (r.ok) place = await r.json();
+    } catch (e) { /* sin ubicación */ }
+    const beat = async function () {
+      if (document.hidden) return;
+      const r = await db.rpc("touch_session", { p_city: place.city || "", p_country: place.country || "" });
+      if (!r.error && r.data === false) await db.auth.signOut({ scope: "local" });
+    };
+    beat().finally(ready);
+    setInterval(beat, 60000);
+    document.addEventListener("visibilitychange", beat);
+  }
+
   async function start() {
     const db = window.PN_DB;
     // Con enlace de confirmación o de OAuth la sesión llega en la URL; supabase-js la consume al crear el cliente.
@@ -24,6 +43,7 @@
     window.PN_DATA = data;
 
     db.auth.onAuthStateChange(function (event) { if (event === "SIGNED_OUT") location.replace(LOGIN); });
+    watchSession(db);
 
     app.hidden = false;
     const s = document.createElement("script");

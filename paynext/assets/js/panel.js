@@ -56,6 +56,8 @@
   function maskNumber(n) { return "···· " + n.slice(-4); }
 
   const ICON = {
+    desktop: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="10" rx="1.5"/><path d="M7 17h6M10 14v3"/></svg>',
+    phone: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2"/><path d="M9 14.8h2"/></svg>',
     copy: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2"/></svg>',
     eye: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>',
     search: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>',
@@ -1378,6 +1380,48 @@
   };
 
   /* ---------- Mi cuenta ---------- */
+  function deviceOf(ua) {
+    const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" :
+      /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+    const browser = /Edg(e|A|iOS)?\//.test(ua) ? "Edge" : /OPR\/|OPT\//.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" :
+      /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
+    return {
+      name: browser && os ? browser + " en " + os : browser || os || "Dispositivo no identificado",
+      mobile: /iPhone|iPad|Android|Mobile/.test(ua)
+    };
+  }
+  function sessionWhen(iso) {
+    const d = new Date(iso), z = "America/Asuncion";
+    return d.toLocaleDateString("es-PY", { day: "numeric", month: "short", year: "numeric", timeZone: z }) + ", " +
+      d.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: z });
+  }
+  function renderSessions() {
+    const list = $("[data-sessions]");
+    window.PN_API.sessions().then(function (rows) {
+      list.innerHTML = rows.map(function (s) {
+        const d = deviceOf(s.user_agent || "");
+        const place = [s.city, s.country].filter(Boolean).join(", ") || "Ubicación no disponible";
+        return '<li><span class="s-icon">' + (d.mobile ? ICON.phone : ICON.desktop) + '</span><div class="s-main">' +
+          "<strong>" + esc(d.name) + "</strong>" + (s.is_current ? '<span class="s-current">Actual</span>' : "") +
+          "<small>" + esc(place) + (s.ip ? ' · IP <span class="mono">' + esc(s.ip) + "</span>" : "") + "</small>" +
+          "<small>Inicio: " + esc(sessionWhen(s.created_at)) + "</small>" +
+          (s.is_current ? "" : "<small>Última actividad: " + esc(sessionWhen(s.seen_at)) + "</small>") + "</div>" +
+          (s.is_current ? "" : '<button class="btn btn-ghost btn-sm" type="button" data-revoke="' + esc(s.id) + '" data-name="' + esc(d.name) + '">Cerrar</button>') + "</li>";
+      }).join("");
+      $$("[data-revoke]", list).forEach(function (b) {
+        b.addEventListener("click", function () {
+          confirmAction("Cerrar sesión", "Se va a cerrar la sesión de " + b.dataset.name + ". Para volver a entrar desde ese equipo habrá que ingresar de nuevo.", "Cerrar sesión", async function () {
+            try { await window.PN_API.revokeSession(b.dataset.revoke); toast("Sesión cerrada"); }
+            catch (e) { toast("No pudimos cerrar la sesión. Intentá de nuevo.", true); }
+            if (document.body.contains(list)) renderSessions();
+          });
+        });
+      });
+    }, function () {
+      list.innerHTML = '<li class="s-note">No pudimos cargar tus sesiones. Actualizá la página para intentar de nuevo.</li>';
+    });
+  }
+
   views.cuenta = function () {
     const u = D.user;
     const viaGoogle = u.provider && u.provider !== "email";
@@ -1402,7 +1446,8 @@
           field({ name: "confirm", label: "Repetir nueva contraseña", type: "password", rules: "required match:newpass", full: true, attrs: ' autocomplete="new-password"' }) +
           '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Cambiar contraseña</button></div></form></section>') +
       "</div>" +
-      '<section class="sheet"><div class="setting-rows"><div><div><h3>Cerrar sesión en todos los equipos</h3><p>Útil si dejaste tu cuenta abierta en un equipo que no es tuyo.</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-signout-all>Cerrar todas las sesiones</button></div></div></div></section>';
+      '<section class="sheet"><div class="sheet-head"><h2>Sesiones activas</h2><button class="btn btn-ghost btn-sm" type="button" data-signout-all>Cerrar todas las sesiones</button></div>' +
+      '<ul class="session-list" data-sessions aria-live="polite"><li class="s-note">Cargando sesiones…</li></ul></section>';
 
     bindForm($("[data-profile-form]"), async function (fd, form) {
       const name = fd.get("name").trim(), email = fd.get("email").trim(), phone = fd.get("phone").trim();
@@ -1439,6 +1484,7 @@
         await window.PN_API.signOut("global");
       });
     });
+    renderSessions();
   };
 
   /* ---------- Configuración ---------- */

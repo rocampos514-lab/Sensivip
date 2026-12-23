@@ -346,6 +346,11 @@
       await ok(db.auth.updateUser({ password: next }));
     },
     async signOut(scope) { await db.auth.signOut({ scope: scope || "local" }); },
+    async sessions() {
+      await window.PN_SESSION_READY;
+      return ok(db.rpc("my_sessions"));
+    },
+    async revokeSession(id) { await ok(db.rpc("revoke_session", { p_id: id })); },
     async orders() {
       const since = new Date(Date.now() - HISTORY_DAYS * DAY).toISOString();
       const rows = await ok(db.from("orders").select("*").eq("merchant_id", mid()).gte("created_at", since).order("created_at", { ascending: false }).limit(2000));
