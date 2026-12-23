@@ -252,7 +252,12 @@
 .co-loading p { margin: 0; font-size: 17px; font-weight: 500; color: var(--ink); }
 .co-loading small { font-size: 14px; color: var(--ink-3); }
 @media (prefers-reduced-motion: reduce) { .co-loading-mark::before { animation-duration: 2.4s; } }
-.co.is-loading .co-summary > * { visibility: hidden; }
+/* Mientras carga, la pantalla es una sola: sin resumen ni pasos a medio armar. */
+.co.is-loading { grid-template-columns: minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; grid-template-rows: 1fr; }
+.co.is-loading .co-summary, .co.is-loading .co-progress, .co.is-loading .co-leave { display: none; }
+.co.is-loading .co-main { min-height: 0; }
+.co.is-loading .co-stage { flex: 1; display: grid; align-content: center; }
+.co.is-loading .co-loading { padding-top: 0; }
 
 .co-check.bad { background: var(--bad, #D92D20); box-shadow: 0 0 0 10px var(--bad-tint, #FDECEA); }
 
