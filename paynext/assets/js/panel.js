@@ -721,7 +721,7 @@
       });
       $("[data-p-rows]").innerHTML = list.length ? list.map(function (p) {
         const n = p.deliveryType === "license" ? p.licenses.length : p.stock;
-        const st = n == null ? '<span class="muted">Sin control</span>' : p.stock === 0 ? '<span class="stock-out">Sin stock</span>' : p.stock <= 10 ? '<span class="stock-low">' + p.stock + " u.</span>" : p.stock + " u.";
+        const st = n == null ? '<span class="muted">Sin control</span>' : n === 0 ? '<span class="stock-out">Sin stock</span>' : n <= 10 ? '<span class="stock-low">' + n + " u.</span>" : n + " u.";
         return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + "</div></div></td>" +
           '<td class="amount">' + moneyHTML(p.price, p.currency) + '</td><td class="r num" data-m="end">' + st + '</td><td class="r num" data-m="hide">' + p.sold + "</td>" +
           '<td><label class="switch"><input type="checkbox" data-toggle-product="' + p.id + '"' + (p.active ? " checked" : "") + ' aria-label="' + esc(p.name) + ' a la venta"><span></span></label></td>' +
