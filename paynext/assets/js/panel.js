@@ -168,7 +168,8 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
-      if (!modal.hidden) closeModal();
+      if (!$("[data-share]").hidden) $("[data-share]").hidden = true;
+      else if (!modal.hidden) closeModal();
       else if (!drawer.hidden) closeDrawer();
       else closeSide();
     }
@@ -719,7 +720,8 @@
         return true;
       });
       $("[data-p-rows]").innerHTML = list.length ? list.map(function (p) {
-        const st = p.stock == null ? '<span class="muted">Sin control</span>' : p.stock === 0 ? '<span class="stock-out">Sin stock</span>' : p.stock <= 10 ? '<span class="stock-low">' + p.stock + " u.</span>" : p.stock + " u.";
+        const n = p.deliveryType === "license" ? p.licenses.length : p.stock;
+        const st = n == null ? '<span class="muted">Sin control</span>' : p.stock === 0 ? '<span class="stock-out">Sin stock</span>' : p.stock <= 10 ? '<span class="stock-low">' + p.stock + " u.</span>" : p.stock + " u.";
         return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + "</div></div></td>" +
           '<td class="amount">' + moneyHTML(p.price, p.currency) + '</td><td class="r num" data-m="end">' + st + '</td><td class="r num" data-m="hide">' + p.sold + "</td>" +
           '<td><label class="switch"><input type="checkbox" data-toggle-product="' + p.id + '"' + (p.active ? " checked" : "") + ' aria-label="' + esc(p.name) + ' a la venta"><span></span></label></td>' +
@@ -743,7 +745,7 @@
   };
   function productForm(p) {
     const isNew = !p;
-    const base = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: null, active: true, sold: 0, description: "" };
+    const base = p || { name: "", sku: "", price: "", currency: D.merchant.defaultCurrency, stock: null, active: true, sold: 0, description: "", deliveryType: "none", deliveryUrl: "", deliveryText: "", licenses: [], used: 0 };
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
@@ -752,15 +754,39 @@
       '<div class="field full"><label for="f-price">Precio</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (base.currency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (base.currency === "USD" ? " selected" : "") + '>US$</option></select>' +
       '<input class="input" id="f-price" name="price" inputmode="decimal" value="' + esc(String(base.price).replace(".", ",")) + '" data-rules="required positive"></div><span class="err" role="alert"></span></div>' +
       field({ name: "description", label: "Descripción", type: "textarea", full: true, value: base.description || "", hint: "Se muestra en el link de pago." }) +
+      field({ name: "deliveryType", label: "Qué se entrega", type: "select", full: true, rules: "required", value: base.deliveryType === "none" ? "" : base.deliveryType, options: [["", "Elegí una opción"], ["link", "Enlace"], ["license", "Licencias"], ["digital", "Otro producto digital"], ["physical", "Producto físico"]] }) +
+      '<div class="field full" data-d="link" hidden><label for="f-deliveryUrl">Enlace que recibe el comprador</label><input class="input" id="f-deliveryUrl" name="deliveryUrl" type="url" placeholder="https://" value="' + esc(base.deliveryUrl) + '"><span class="hint">Se muestra solo después de verificar el pago.</span><span class="err" role="alert"></span></div>' +
+      '<div class="field full" data-d="license" hidden><label for="f-codes">Licencias disponibles</label><textarea class="textarea mono" id="f-codes" name="codes" rows="6" spellcheck="false" autocapitalize="off" placeholder="Una por línea">' + esc(base.licenses.map(function (k) { return k.code; }).join("\n")) + '</textarea><span class="hint">Una por línea. Cada comprador recibe una distinta' + (base.used ? " · ya se entregaron " + base.used : "") + '.</span><span class="err" role="alert"></span></div>' +
+      '<div class="field full" data-d="digital" hidden><label for="f-deliveryText">Contenido que recibe el comprador</label><textarea class="textarea" id="f-deliveryText" name="deliveryText" rows="5" maxlength="4000" placeholder="Instrucciones, datos de acceso o enlaces de descarga">' + esc(base.deliveryText) + '</textarea><span class="hint">Se muestra solo después de verificar el pago.</span><span class="err" role="alert"></span></div>' +
+      '<p class="muted full" data-d="physical" hidden style="margin:0;font-size:13.5px">Antes de pagar, el comprador carga su nombre, teléfono y dirección. Los ves en el detalle de la orden.</p>' +
       '<label class="check full"><input type="checkbox" name="active"' + (base.active ? " checked" : "") + "><span>A la venta<small>Si lo pausás, sus links de pago dejan de aceptar órdenes.</small></span></label>" +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (isNew ? "Crear producto" : "Guardar") + "</button></div></form>",
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
         const sku = body.querySelector('[name="sku"]');
         sku.addEventListener("input", function () { sku.value = sku.value.toUpperCase(); });
+        const kind = body.querySelector('[name="deliveryType"]');
+        const RULE = { link: ["deliveryUrl", "https"], license: ["codes", "required"], digital: ["deliveryText", "required"] };
+        const showKind = function () {
+          $$("[data-d]", body).forEach(function (el) { el.hidden = el.dataset.d !== kind.value; });
+          Object.keys(RULE).forEach(function (k) {
+            const input = body.querySelector('[name="' + RULE[k][0] + '"]');
+            input.dataset.rules = k === kind.value && !(k === "license" && base.used) ? RULE[k][1] : "";
+            if (k !== kind.value) input.closest(".field").classList.remove("is-invalid");
+          });
+          // Con licencias, el stock es la cantidad de códigos disponibles.
+          body.querySelector('[name="stock"]').closest(".field").hidden = kind.value === "license";
+        };
+        kind.addEventListener("change", showKind);
+        showKind();
         bindForm($("[data-prod-form]", body), async function (fd, form) {
           const price = Number(String(fd.get("price")).replace(/\./g, "").replace(",", "."));
-          const draft = { id: isNew ? null : p.id, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim() };
+          const draft = { id: isNew ? null : p.id, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim(),
+            deliveryType: fd.get("deliveryType"), deliveryUrl: String(fd.get("deliveryUrl") || "").trim(), deliveryText: String(fd.get("deliveryText") || "").trim(), licenses: base.licenses, used: base.used };
+          if (draft.deliveryType === "license") {
+            draft.stock = null;
+            draft.codes = String(fd.get("codes") || "").split("\n").map(function (c) { return c.trim().slice(0, 500); }).filter(function (c, i, all) { return c && all.indexOf(c) === i; });
+          }
           const r = await submitting(form, function () { return window.PN_API.saveProduct(draft); }, isNew ? "Producto creado" : "Producto actualizado", { "23505": "Ya tenés un producto con ese SKU." });
           if (!r.ok) return;
           if (isNew) D.products.unshift(r.value); else Object.assign(p, r.value);
@@ -770,6 +796,32 @@
   }
 
   /* ---------- Links de pago ---------- */
+  const DELIVERY = { none: "Sin entrega", link: "Enlace", license: "Licencias", digital: "Producto digital", physical: "Producto físico" };
+  const deliveryName = function (t) { return DELIVERY[t] || DELIVERY.none; };
+  function linkDelivery(l) {
+    if (l.delivery === "url") return "Redirige a " + l.redirectUrl.replace(/^https:\/\//, "");
+    if (l.delivery !== "product") return "Sin producto";
+    const p = D.products.find(function (x) { return x.id === l.productId; });
+    return p ? p.name + " · " + deliveryName(p.deliveryType) : "Producto eliminado: el link no acepta pagos";
+  }
+
+  /* Ventana con el link recién creado: detalles, dirección y botón para copiar. */
+  const share = $("[data-share]");
+  let shareUrl = "";
+  function openShare(l) {
+    shareUrl = D.linkUrl(l.slug);
+    const amount = l.amount == null ? "Lo define el cliente" : l.choice ? money(l.amount, "PYG") + " · " + money(l.amountUsd, "USD") : money(l.amount, l.currency);
+    const rows = [["Concepto", l.title], ["Monto", amount], ["Cobra con", l.choice ? "Transferencia o Binance" : l.methods[0] === "binance" ? "Binance" : "Transferencia"], ["Entrega", linkDelivery(l)]];
+    if (l.limit) rows.push(["Límite", l.limit + (l.limit === 1 ? " pago" : " pagos")]);
+    if (l.expires) rows.push(["Vence", dateShort(l.expires + "T12:00:00")]);
+    $("[data-share-list]", share).innerHTML = rows.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
+    $("[data-share-url]", share).textContent = shareUrl;
+    share.hidden = false;
+    $("[data-share-copy]", share).focus();
+  }
+  $$("[data-share-close]").forEach(function (b) { b.addEventListener("click", function () { share.hidden = true; }); });
+  $("[data-share-copy]", share).addEventListener("click", function () { copy(shareUrl, "Link"); });
+
   views.links = function (params) {
     const open = params.get("nuevo") === "1";
     view.innerHTML =
@@ -782,10 +834,15 @@
       '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG"' + (D.merchant.defaultCurrency === "PYG" ? " selected" : "") + '>Gs.</option><option value="USD"' + (D.merchant.defaultCurrency === "USD" ? " selected" : "") + '>US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
       '<div class="field full"><span class="label">Cobrar con</span><div class="seg" role="group" aria-label="Método de pago">' +
       '<button type="button" data-pay-mode="transfer" aria-pressed="true"' + (D.merchant.acceptsTransfer ? "" : " disabled") + '>Transferencia</button>' +
-      '<button type="button" data-pay-mode="binance" aria-pressed="false"' + (D.merchant.acceptsBinance ? "" : " disabled") + '>Binance Pay</button>' +
-      '<button type="button" data-pay-mode="choice" aria-pressed="false"' + (D.merchant.acceptsTransfer && D.merchant.acceptsBinance ? "" : " disabled") + '>El cliente elige</button></div>' +
+      '<button type="button" data-pay-mode="binance" aria-pressed="false"' + (D.merchant.acceptsBinance ? "" : " disabled") + '>Binance</button>' +
+      '<button type="button" data-pay-mode="choice" aria-pressed="false"' + (D.merchant.acceptsTransfer && D.merchant.acceptsBinance ? "" : " disabled") + '>Ambos</button></div>' +
       '<p class="hint" data-pay-hint style="margin:6px 0 0;font-size:12.5px;color:var(--ink-3)"></p></div>' +
       '<div class="field" data-usd-field hidden><label for="f-lusd">Importe en US$ (Binance Pay)</label><div class="input-group"><span class="addon">US$</span><input class="input" id="f-lusd" name="amountUsd" inputmode="decimal" placeholder="0,00"></div><span class="err" role="alert"></span></div>' +
+      field({ name: "delivery", label: "Qué entrega al pagar", type: "select", full: true, value: "none", options: [["none", "Sin producto (solo cobra)"], ["product", "Elegir de mis productos"], ["url", "Enlace"]] }) +
+      '<div class="field full" data-delivery-product hidden><label for="f-productId">Producto</label><select class="select" id="f-productId" name="productId"><option value="">Elegí un producto</option>' +
+      D.products.filter(function (p) { return p.active; }).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " · " + money(p.price, p.currency) + " · " + deliveryName(p.deliveryType)) + "</option>"; }).join("") + "</select>" +
+      (D.products.some(function (p) { return p.active; }) ? "" : '<span class="hint">No tenés productos a la venta. <a href="#/productos">Cargá el primero</a>.</span>') + '<span class="err" role="alert"></span></div>' +
+      '<div class="field full" data-delivery-url hidden><label for="f-redirectUrl">Enlace de destino</label><input class="input" id="f-redirectUrl" name="redirectUrl" type="url" placeholder="https://" autocomplete="off"><span class="hint">Tu cliente va a esta dirección cuando su pago queda verificado.</span><span class="err" role="alert"></span></div>' +
       field({ name: "slug", label: "Dirección del link", rules: "required slug", full: true, addon: esc(D.payBase), attrs: ' autocomplete="off"' }) +
       field({ name: "limit", label: "Límite de pagos", rules: "integer", hint: "Opcional", attrs: ' inputmode="numeric"' }) +
       field({ name: "expires", label: "Vence el", type: "date", hint: "Opcional", attrs: ' min="' + NOWL.toISOString().slice(0, 10) + '"' }) +
@@ -814,9 +871,19 @@
       if (pay === "choice" && mode === "open") $('[data-amount-mode="fixed"]').click();
       preview();
     };
+    const applyDelivery = function () {
+      const d = form.elements.delivery.value;
+      const set = function (box, input, on, rules) {
+        $(box).hidden = !on;
+        input.dataset.rules = on ? rules : "";
+        if (!on) { input.value = ""; input.closest(".field").classList.remove("is-invalid", "is-valid"); }
+      };
+      set("[data-delivery-product]", form.elements.productId, d === "product", "required");
+      set("[data-delivery-url]", form.elements.redirectUrl, d === "url", "https");
+    };
     const setOpen = function (v) { createBox.hidden = !v; toggle.setAttribute("aria-expanded", v); if (v) form.elements.title.focus(); };
     toggle.addEventListener("click", function () { setOpen(createBox.hidden); });
-    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); applyPay(); setOpen(false); history.replaceState(null, "", "#/links"); });
+    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); applyPay(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links"); });
     $$("[data-pay-mode]").forEach(function (b) { b.addEventListener("click", function () { pay = b.dataset.payMode; applyPay(); }); });
     $$("[data-amount-mode]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -843,7 +910,19 @@
       const ms = pay === "choice" ? ["transfer", "binance"] : [pay];
       $("[data-pv-methods]").innerHTML = ms.map(function (m) { return "<div>" + methodTag(m) + "</div>"; }).join("") || '<div class="muted">Elegí un método</div>';
     }
-    applyPay();
+    form.elements.delivery.addEventListener("change", applyDelivery);
+    // Al elegir un producto se completan concepto y precio.
+    form.elements.productId.addEventListener("change", function () {
+      const p = D.products.find(function (x) { return x.id === form.elements.productId.value; });
+      if (!p) return;
+      form.elements.title.value = p.name;
+      if (!slugTouched) form.elements.slug.value = slugify(p.name);
+      const price = String(p.price).replace(".", ",");
+      if (p.currency === form.elements.currency.value && mode === "fixed") form.elements.amount.value = price;
+      else if (p.currency === "USD" && pay === "choice") form.elements.amountUsd.value = price;
+      preview();
+    });
+    applyPay(); applyDelivery();
     const dupSlug = function () {
       const f = form.elements.slug.closest(".field");
       f.classList.add("is-invalid"); f.querySelector(".err").textContent = "Ya tenés un link con esa dirección.";
@@ -857,13 +936,14 @@
         amount: mode === "open" ? null : Number(String(fd.get("amount")).replace(/\./g, "").replace(",", ".")),
         amountUsd: pay === "choice" ? Number(String(fd.get("amountUsd")).replace(",", ".")) : null, choice: pay === "choice",
         currency: pay === "binance" ? "USD" : "PYG", methods: pay === "choice" ? ["transfer", "binance"] : [pay],
-        limit: fd.get("limit") ? Number(fd.get("limit")) : null, expires: fd.get("expires") || null
+        limit: fd.get("limit") ? Number(fd.get("limit")) : null, expires: fd.get("expires") || null,
+        delivery: fd.get("delivery"), productId: fd.get("productId") || null, redirectUrl: String(fd.get("redirectUrl") || "").trim()
       };
       const r = await submitting(form, function () { return window.PN_API.addLink(link); }, null, { "23505": "Ya tenés un link con esa dirección." });
       if (!r.ok) return;
       D.links.unshift(r.value);
-      form.reset(); slugTouched = false; applyPay(); setOpen(false); history.replaceState(null, "", "#/links");
-      drawLinks(); copy(D.linkUrl(slug), "Link creado y");
+      form.reset(); slugTouched = false; applyPay(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links");
+      drawLinks(); openShare(r.value);
     });
   };
   function drawLinks() {
@@ -872,7 +952,7 @@
       const expired = l.expires && new Date(l.expires + "T23:59:59-03:00") < NOW;
       const full = l.limit && l.uses >= l.limit;
       const usage = l.limit ? '<div class="usage"><span class="num">' + l.uses + " / " + l.limit + '</span><span class="usage-bar"><span style="width:' + Math.min(100, l.uses / l.limit * 100) + '%"></span></span></div>' : '<span class="num">' + l.uses + "</span>";
-      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong><span class="link-url">' + esc(url) +
+      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong>' + (l.delivery !== "none" ? "<small>" + esc(linkDelivery(l)) + "</small>" : "") + '<span class="link-url">' + esc(url) +
         '<button class="copy-btn" type="button" data-copy="' + esc(D.linkUrl(l.slug)) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
         '<td class="amount">' + (l.amount == null ? '<span class="muted" style="font-weight:400">A elección</span>' : l.choice ? moneyHTML(l.amount, "PYG") + '<br><span class="muted" style="font-weight:400;font-size:12.5px">' + money(l.amountUsd, "USD") + "</span>" : moneyHTML(l.amount, l.currency)) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
@@ -1018,6 +1098,16 @@
     draw();
   };
 
+  function deliverySection(o) {
+    const d = o.delivery, s = o.shipping;
+    if (!d) return "";
+    let rows = "<dt>Tipo</dt><dd>" + (d.type === "redirect" ? "Redirección a un enlace" : deliveryName(d.type)) + "</dd>";
+    if (s) rows += "<dt>Recibe</dt><dd>" + esc(s.name) + '<br><span class="muted">' + esc(s.phone) + "</span></dd><dt>Dirección</dt><dd>" + esc(s.address) + ", " + esc(s.city) + "</dd>";
+    if (d.license) rows += '<dt>Licencia</dt><dd><span class="code-pill">' + esc(d.license) + "</span></dd>";
+    if (d.pending) rows += "<dt>Licencia</dt><dd>No quedaban licencias disponibles. Enviásela al cliente.</dd>";
+    return '<div class="drawer-section"><h3>Entrega</h3><dl class="kv">' + rows + "</dl></div>";
+  }
+
   function openOrder(id) {
     const o = D.orders.find(function (x) { return x.id === id; });
     if (!o) return;
@@ -1043,6 +1133,7 @@
       "<dt>Creada</dt><dd>" + dateLong(created) + ", " + time(created) + "</dd>" +
       (o.status === "verified" && o.fee != null ? "<dt>Comisión</dt><dd>" + money(o.fee, o.currency) + "</dd>" : "") +
       "</dl></div>" +
+      deliverySection(o) +
       (o.receiptPath ? '<div class="drawer-section"><h3>Comprobante del cliente</h3><button class="btn btn-ghost btn-sm" type="button" data-receipt>Abrir comprobante</button><p class="muted" style="margin-top:8px;font-size:12.5px">Se conserva 30 días desde que se subió.</p></div>' : "") +
       '<div class="drawer-section"><h3>Historial</h3><ol class="timeline">' + tl + "</ol></div>" +
       (o.status === "review" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : ""),

@@ -126,6 +126,19 @@
   </section>
 </div>
 
+<div class="modal" data-share hidden>
+  <div class="modal-scrim" data-share-close></div>
+  <section class="modal-panel share" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <h2 id="share-title">Link creado</h2>
+    <dl class="kv" data-share-list></dl>
+    <div class="share-url" data-share-url></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost btn-sm" type="button" data-share-close>Cerrar</button>
+      <button class="btn btn-primary btn-sm" type="button" data-share-copy>Copiar link</button>
+    </div>
+  </section>
+</div>
+
 <div class="toast-region" aria-live="polite" data-toasts></div>
 
 <script src="../assets/js/vendor/supabase.js"></script>

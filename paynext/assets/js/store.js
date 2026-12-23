@@ -75,14 +75,14 @@
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
       method: o.method, status: o.status, reference: o.reference, merchantRef: o.merchant_reference || "", fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
-      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
+      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, delivery: o.delivery || null, shipping: o.shipping || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
     };
   }
   function mapProduct(p, sold) {
-    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0 };
+    return { id: p.id, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", licenses: [], used: 0 };
   }
   function mapLink(l, uses) {
-    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at };
+    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at, delivery: l.delivery || "none", productId: l.product_id || null, redirectUrl: l.redirect_url || "" };
   }
   function credMap(rows) {
     const o = {};
@@ -139,6 +139,14 @@
     const key = res[5].data[0] || null, hook = res[6].data, deliveries = res[7].data;
     const plans = res[8].data.map(mapPlan), entities = res[9].data.map(mapEntity);
 
+    // Licencias cargadas: disponibles (con su código) y cuántas ya se entregaron.
+    const lic = await db.from("product_licenses").select("id, product_id, code, order_id").eq("merchant_id", mid).order("created_at").limit(5000);
+    const freeBy = {}, usedBy = {};
+    (lic.data || []).forEach(function (k) {
+      if (k.order_id) usedBy[k.product_id] = (usedBy[k.product_id] || 0) + 1;
+      else (freeBy[k.product_id] = freeBy[k.product_id] || []).push({ id: k.id, code: k.code });
+    });
+
     const soldBy = {}, usesBy = {};
     orders.forEach(function (o) {
       if (o.productId && o.status === "verified") soldBy[o.productId] = (soldBy[o.productId] || 0) + o.qty;
@@ -169,7 +177,7 @@
       plans: plans,
       entities: entities,
       credentials: credMap(res[10].error ? [] : res[10].data),
-      products: products.map(function (p) { return mapProduct(p, soldBy[p.id]); }),
+      products: products.map(function (p) { return Object.assign(mapProduct(p, soldBy[p.id]), { licenses: freeBy[p.id] || [], used: usedBy[p.id] || 0 }); }),
       orders: orders,
       daily: buildDaily(orders, today),
       links: links.map(function (l) { return mapLink(l, usesBy[l.id]); }),
@@ -261,13 +269,26 @@
     async removeBinance() { await ok(db.from("binance_accounts").delete().eq("merchant_id", mid())); },
     async saveProduct(p) {
       const row = { merchant_id: mid(), name: p.name, sku: p.sku || null, price: p.price, currency: p.currency, stock: p.stock, active: p.active, description: p.description || "" };
+      if (p.deliveryType && p.deliveryType !== "none") Object.assign(row, { delivery_type: p.deliveryType, delivery_url: p.deliveryType === "link" ? p.deliveryUrl : null, delivery_text: p.deliveryType === "digital" ? p.deliveryText : null });
       const q = p.id ? db.from("products").update(row).eq("id", p.id) : db.from("products").insert(row);
       const r = await ok(q.select().single());
-      return mapProduct(r, p.sold);
+      let licenses = p.licenses || [];
+      if (p.codes) {
+        // Se quitan las que el comerciante borró (solo si siguen libres) y se agregan las nuevas.
+        const gone = licenses.filter(function (k) { return p.codes.indexOf(k.code) < 0; }).map(function (k) { return k.id; });
+        const have = licenses.map(function (k) { return k.code; });
+        const add = p.codes.filter(function (c) { return have.indexOf(c) < 0; });
+        for (let i = 0; i < gone.length; i += 100) await ok(db.from("product_licenses").delete().in("id", gone.slice(i, i + 100)).is("order_id", null));
+        if (add.length) await ok(db.from("product_licenses").upsert(add.map(function (c) { return { merchant_id: mid(), product_id: r.id, code: c }; }), { onConflict: "product_id,code", ignoreDuplicates: true }));
+        licenses = await ok(db.from("product_licenses").select("id, code").eq("product_id", r.id).is("order_id", null).order("created_at"));
+      }
+      return Object.assign(mapProduct(r, p.sold), { licenses: licenses, used: p.used || 0 });
     },
     async toggleProduct(id, active) { await ok(db.from("products").update({ active: active }).eq("id", id)); },
     async addLink(l) {
-      const r = await ok(db.from("payment_links").insert({ merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, amount_usd: l.amountUsd || null, choice: !!l.choice, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires }).select().single());
+      const row = { merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, amount_usd: l.amountUsd || null, choice: !!l.choice, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires };
+      if (l.delivery !== "none") Object.assign(row, { delivery: l.delivery, product_id: l.productId || null, redirect_url: l.redirectUrl || null });
+      const r = await ok(db.from("payment_links").insert(row).select().single());
       return mapLink(r, 0);
     },
     async deleteLink(id) { await ok(db.from("payment_links").delete().eq("id", id)); },

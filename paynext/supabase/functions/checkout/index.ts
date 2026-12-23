@@ -40,7 +40,7 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
     .eq("slug", merchantSlug).maybeSingle();
   if (!m || m.status !== "active" || m.account_status !== "active") throw new Fail("link_not_found", 404);
   const { data: l } = await db.from("payment_links")
-    .select("id, title, amount, amount_usd, choice, currency, methods, usage_limit, expires_on, active")
+    .select("*")
     .eq("merchant_id", m.id).eq("slug", linkSlug).maybeSingle();
   const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   if (!l || !l.active || (l.expires_on && l.expires_on < today)) throw new Fail("link_not_found", 404);
@@ -58,7 +58,27 @@ async function loadLink(merchantSlug: unknown, linkSlug: unknown) {
     const { data: cred } = await db.from("merchant_credentials").select("status").eq("merchant_id", m.id).eq("kind", "binance").maybeSingle();
     if (bn && cred && cred.status !== "failed") methods.push("binance");
   }
-  return { m, l, methods };
+  // Si el link entrega un producto, tiene que estar a la venta y quedar disponible.
+  let needsShipping = false;
+  if (l.delivery === "product") {
+    const { data: p } = l.product_id ? await db.from("products").select("*").eq("id", l.product_id).eq("merchant_id", m.id).maybeSingle() : { data: null };
+    if (!p || !p.active) throw new Fail("link_not_found", 404);
+    if (p.delivery_type === "license") {
+      const { count } = await db.from("product_licenses").select("id", { count: "exact", head: true }).eq("product_id", p.id).is("order_id", null);
+      if (!count) throw new Fail("link_sold_out", 410);
+    } else if (p.stock !== null && p.stock <= 0) throw new Fail("link_sold_out", 410);
+    needsShipping = p.delivery_type === "physical";
+  }
+  return { m, l, methods, needsShipping };
+}
+
+/** Datos de envío de un producto físico. */
+function shippingData(v: unknown) {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const clean = (x: unknown) => typeof x === "string" ? x.replace(/\s+/g, " ").trim() : "";
+  const s = { name: clean(o.name), phone: clean(o.phone), address: clean(o.address), city: clean(o.city) };
+  if (s.name.length < 3 || s.name.length > 80 || !/^[+\d ()-]{6,30}$/.test(s.phone) || s.address.length < 5 || s.address.length > 200 || s.city.length < 2 || s.city.length > 60) throw new Fail("invalid_shipping");
+  return s;
 }
 
 async function platformIcons() {
@@ -100,12 +120,16 @@ async function callerMerchant(req: Request) {
 async function view(token: string) {
   const { data, error } = await db.rpc("engine_order_view", { p_token: token });
   if (error || !data) throw new Fail("order_not_found", 404);
-  const { data: po } = await db.from("orders").select("plan_id, origin, return_url, merchant_reference, number").eq("public_token", token).maybeSingle();
+  const { data: po } = await db.from("orders").select("*").eq("public_token", token).maybeSingle();
   data.plan = !!po?.plan_id;
   data.origin = po?.origin ?? "link";
   data.return_url = po?.origin === "api" ? po.return_url : null;
   data.order_id = po ? "ord_" + po.number : null;
   data.merchant_reference = po?.merchant_reference ?? "";
+  // Lo que se entrega solo sale de la base cuando el pago está verificado.
+  data.delivery = data.status === "verified" ? po?.delivery ?? null : null;
+  data.delivery_type = po?.delivery?.type ?? null;
+  data.ship_to = po?.shipping ? `${po.shipping.address}, ${po.shipping.city}` : null;
   data.icons = await platformIcons();
   if (data.plan) data.merchant = { name: "Paynext", logo: null };
   else data.merchant.logo = publicUrl("logos", data.merchant.logo);
@@ -170,7 +194,7 @@ async function readWithModel(apiKey: string, bytes: Uint8Array): Promise<string 
 async function handle(body: Record<string, unknown>, req: Request) {
   switch (body.action) {
     case "link": {
-      const { m, l, methods } = await loadLink(body.merchant, body.link);
+      const { m, l, methods, needsShipping } = await loadLink(body.merchant, body.link);
       const { data: ic } = await db.from("platform_icons").select("key, icon_path");
       const icons: Record<string, string | null> = {};
       for (const r of ic ?? []) icons[r.key] = publicUrl("entity-icons", r.icon_path);
@@ -178,15 +202,16 @@ async function handle(body: Record<string, unknown>, req: Request) {
         icons,
         merchant: { name: m.trade_name, logo: publicUrl("logos", m.logo_path) },
         link: { title: l.title, amount: l.amount, currency: l.currency, choice: !!l.choice, amount_usd: l.amount_usd },
-        methods, expiry_min: m.order_expiry_min,
+        methods, expiry_min: m.order_expiry_min, needs_shipping: needsShipping,
       };
     }
     case "open": {
-      const { m, l, methods } = await loadLink(body.merchant, body.link);
+      const { m, l, methods, needsShipping } = await loadLink(body.merchant, body.link);
       const method = body.method;
       if ((method !== "transfer" && method !== "binance") || !methods.includes(method as string)) throw new Fail("method_unavailable");
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email)) throw new Fail("invalid_email");
+      const shipping = needsShipping ? shippingData(body.shipping) : null;
       const cur = l.choice ? (method === "binance" ? "USD" : "PYG") : l.currency;
       let amount = (l.choice && method === "binance" ? l.amount_usd : l.amount) as number | null;
       if (amount == null) {
@@ -204,6 +229,7 @@ async function handle(body: Record<string, unknown>, req: Request) {
         p_product_name: l.title, p_customer_email: email,
       });
       if (error) throw new Fail(/quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0] ?? "order_failed");
+      if (shipping) await db.from("orders").update({ shipping }).eq("public_token", data.token);
       return await view(data.token).then((v) => ({ token: data.token, order: v }));
     }
     case "view":

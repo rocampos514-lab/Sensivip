@@ -52,6 +52,8 @@
   const MSG = {
     link_not_found: "Este link de pago no existe o ya no está disponible.",
     link_full: "Este link alcanzó su límite de pagos.",
+    link_sold_out: "Este producto está agotado por el momento.",
+    invalid_shipping: "Revisá los datos de entrega.",
     method_unavailable: "Este comercio no puede recibir pagos por este medio ahora.",
     merchant_inactive: "Este comercio no puede recibir pagos ahora.",
     quota_exceeded: "Este comercio no puede recibir más pagos por este mes. Avisale para que lo resuelva.",
@@ -156,11 +158,16 @@
     err.textContent = msg || ""; err.classList.toggle("is-on", !!msg);
   }
 
+  // Productos físicos: datos que el comercio necesita para entregar.
+  const SHIP = [["name", "Nombre y apellido", "name", 3], ["phone", "Teléfono", "tel", 6], ["address", "Dirección", "street-address", 5], ["city", "Ciudad", "address-level2", 2]];
   steps.email = function () {
     render("email",
       "<h1>¿A qué correo te enviamos el comprobante?</h1><p class=\"lede\">Lo usamos para confirmar tu pago y avisarte si falta algo.</p>" +
       '<form novalidate data-form><div class="field"><label for="email">Correo electrónico</label><input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="nombre@correo.com" value="' + esc(state.email) + '"><p class="err" role="alert"></p></div>' +
       (LINK.amount == null && !O ? '<div class="field" style="margin-top:14px"><label for="amount">Monto a pagar (' + (LINK.currency === "USD" ? "US$" : "Gs.") + ')</label><input class="input" id="amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="50.000" value="' + esc(state.amount || "") + '"><p class="err" role="alert"></p></div>' : "") +
+      (LINK.shipping && !O ? '<p class="co-section-label">Datos de entrega</p>' + SHIP.map(function (f, i) {
+        return '<div class="field"' + (i ? ' style="margin-top:14px"' : "") + '><label for="s-' + f[0] + '">' + f[1] + '</label><input class="input" id="s-' + f[0] + '" name="ship_' + f[0] + '" autocomplete="' + f[2] + '"' + (f[0] === "phone" ? ' type="tel" inputmode="tel"' : "") + ' value="' + esc((state.shipping || {})[f[0]] || "") + '"><p class="err" role="alert"></p></div>';
+      }).join("") : "") +
       '<p class="co-err" data-err role="alert"></p><div class="co-actions"><button class="btn btn-primary" type="submit">Continuar</button></div></form>',
       function (root) {
         const form = $("[data-form]", root), input = form.elements.email, field = input.closest(".field");
@@ -188,11 +195,23 @@
           const am = amt ? validAmt() : ""; if (amt) setErr(afield, am);
           if (msg) { input.focus(); return; }
           if (am) { amt.focus(); return; }
+          if (LINK.shipping && !O) {
+            const data = {}; let firstBad = null;
+            SHIP.forEach(function (f) {
+              const el = form.elements["ship_" + f[0]], v = el.value.replace(/\s+/g, " ").trim();
+              const bad = v.length < f[3] || (f[0] === "phone" && !/^[+\d ()-]{6,30}$/.test(v));
+              setErr(el.closest(".field"), bad ? "Completá este dato." : "");
+              if (bad && !firstBad) firstBad = el;
+              data[f[0]] = v;
+            });
+            if (firstBad) { firstBad.focus(); return; }
+            state.shipping = data;
+          }
           state.email = input.value.trim();
           if (amt) state.amount = amt.value;
           if (CHOICE) { steps.method(); return; }
           const btn = $("button[type=submit]", form); btn.disabled = true; btn.textContent = "Preparando tu pago…"; fail(root, "");
-          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email };
+          const body = { action: "open", merchant: MSLUG, link: LSLUG, method: METHOD, email: state.email, shipping: state.shipping };
           if (amt) body.amount = LINK.currency === "USD" ? Number(amt.value.replace(",", ".").trim()) : Number(amt.value.replace(/\./g, ""));
           (orderToken ? Promise.resolve({ token: orderToken, order: O }) : api(body)).then(function (r) {
             orderToken = r.token; setOrder(r.order); if (METHOD === "binance") steps.binance(); else steps.bank();
@@ -514,7 +533,7 @@
             if (orderToken && O && O.method === m) { go(); return; }
             $$("[data-m]", root).forEach(function (x) { x.disabled = true; });
             fail(root, "");
-            api({ action: "open", merchant: MSLUG, link: LSLUG, method: m, email: state.email }).then(function (r) {
+            api({ action: "open", merchant: MSLUG, link: LSLUG, method: m, email: state.email, shipping: state.shipping }).then(function (r) {
               orderToken = r.token; setOrder(r.order); go();
             }, function (er) { $$("[data-m]", root).forEach(function (x) { x.disabled = false; }); fail(root, errText(er)); });
           });
@@ -522,8 +541,26 @@
       });
   };
 
+  // El comprador puede volver a esta dirección para ver su compra.
+  function keepAddress() {
+    if (!PLAN && orderToken && window.history.replaceState) window.history.replaceState(null, "", location.pathname + "?t=" + orderToken);
+  }
+  function deliveryBlock() {
+    const d = O.delivery;
+    if (!d) return "";
+    const box = function (title, body) { return '<section class="co-delivery"><h2>' + title + "</h2>" + body + "</section>"; };
+    const https = /^https:\/\//.test(d.url || "");
+    if (d.type === "redirect" && https) return '<div class="co-actions"><a class="btn btn-primary" href="' + esc(d.url) + '" rel="noopener">Continuar</a></div><p class="co-fine" data-redirect role="status"></p>';
+    if (d.type === "link" && https) return box("Tu compra", '<div class="co-actions"><a class="btn btn-primary" href="' + esc(d.url) + '" target="_blank" rel="noopener">Abrir enlace</a></div><p class="co-secret">' + esc(d.url) + "</p>" + copyBtn(d.url, "Enlace"));
+    if (d.type === "license") return d.license ? box("Tu licencia", '<p class="co-secret mono">' + esc(d.license) + "</p>" + copyBtn(d.license, "Licencia")) : box("Tu licencia", "<p>El comercio te la va a enviar" + (state.email ? " a " + esc(state.email) : "") + ". Tu pago ya está registrado.</p>");
+    if (d.type === "digital" && d.text) return box("Tu compra", '<p class="co-secret">' + esc(d.text) + "</p>" + copyBtn(d.text, "Contenido"));
+    if (d.type === "physical") return box("Entrega", "<p>El comercio coordina el envío" + (O.ship_to ? " a " + esc(O.ship_to) : "") + ".</p>");
+    return "";
+  }
+
   steps.done = function () {
     clearInterval(timerId);
+    keepAddress();
     const now = new Date();
     const when = now.toLocaleDateString("es-PY", { day: "numeric", month: "short", year: "numeric" }) + ", " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
     const rows = [
@@ -536,16 +573,30 @@
     ].filter(Boolean);
     render("done",
       '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + (PLAN ? "Tu plan ya está activo. Podés volver al panel." : esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.") + "</p>" +
+      deliveryBlock() +
       '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="co-ticket-foot"><img src="../../assets/img/logo-mark.svg" alt="" width="9" height="11">Verificado por paynext · Orden ' + esc(O.number) + "</div></article>" +
-      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : RETURN ? backToShop("verified") : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>");
+      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : RETURN ? backToShop("verified") : O.delivery ? "" : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>",
+      function (root) {
+        bindCopy(root);
+        const note = $("[data-redirect]", root);
+        if (!note) return;
+        let n = 5;
+        const step = function () {
+          if (!note.isConnected) return;
+          if (n === 0) { location.assign(O.delivery.url); return; }
+          note.textContent = "Te redirigimos en " + n + " s"; n -= 1; setTimeout(step, 1000);
+        };
+        step();
+      });
   };
 
   steps.review = function () {
     clearInterval(timerId);
+    keepAddress();
     render("done",
-      '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente" + (state.email ? " y te avisa a " + esc(state.email) : "") + ". No hace falta que vuelvas a pagar.</p>" +
+      '<div class="co-done"><h1>Tu pago está en revisión</h1><p class="lede">Recibimos tu transferencia, pero algún dato no coincidió del todo. ' + esc($("[data-merchant-name]").textContent) + " la revisa manualmente" + (state.email ? " y te avisa a " + esc(state.email) : "") + ". No hace falta que vuelvas a pagar." + (O.delivery_type ? " Guardá la dirección de esta página: cuando se apruebe, tu compra aparece acá." : "") + "</p>" +
       backToShop("review") + '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + " · " + money(total, O.currency) + "</p></div>");
   };
 
@@ -596,7 +647,7 @@
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
-    LINK = r.link; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
+    LINK = r.link; LINK.shipping = !!r.needs_shipping; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
     $("[data-order-ref]").textContent = r.link.title;
     if (r.link.amount != null && !CHOICE) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();
