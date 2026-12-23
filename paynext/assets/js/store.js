@@ -259,14 +259,23 @@
     async mailbox(address) { await ok(db.from("merchants").update({ mailbox_address: address }).eq("id", mid())); },
     async addBank(a) {
       const r = await ok(db.from("bank_accounts").insert({ merchant_id: mid(), bank: a.bank, holder: a.holder, account_type: a.type, currency: a.currency, number: a.number, document: a.document || "" }).select().single());
+      await ok(db.from("merchants").update({ accepts_transfer: true }).eq("id", mid()));
       return { id: r.id, bank: r.bank, holder: r.holder, number: r.number, document: r.document || "", currency: r.currency, type: r.account_type, status: "active" };
     },
-    async removeBank(id) { await ok(db.from("bank_accounts").delete().eq("id", id)); },
+    async removeBank(id) {
+      await ok(db.from("bank_accounts").delete().eq("id", id));
+      const left = await ok(db.from("bank_accounts").select("id").eq("merchant_id", mid()));
+      if (!(left || []).length) await ok(db.from("merchants").update({ accepts_transfer: false }).eq("id", mid()));
+    },
     async binance(payId, nickname) {
       const r = await ok(db.from("binance_accounts").upsert({ merchant_id: mid(), pay_id: payId, nickname: nickname }, { onConflict: "merchant_id" }).select().single());
+      await ok(db.from("merchants").update({ accepts_binance: true }).eq("id", mid()));
       return { id: r.id, payId: r.pay_id, nickname: r.nickname };
     },
-    async removeBinance() { await ok(db.from("binance_accounts").delete().eq("merchant_id", mid())); },
+    async removeBinance() {
+      await ok(db.from("binance_accounts").delete().eq("merchant_id", mid()));
+      await ok(db.from("merchants").update({ accepts_binance: false }).eq("id", mid()));
+    },
     async saveProduct(p) {
       const row = { merchant_id: mid(), name: p.name, sku: p.sku || null, price: p.price, currency: p.currency, stock: p.stock, active: p.active, description: p.description || "" };
       if (p.deliveryType && p.deliveryType !== "none") Object.assign(row, { delivery_type: p.deliveryType, delivery_url: p.deliveryType === "link" ? p.deliveryUrl : null, delivery_text: p.deliveryType === "digital" ? p.deliveryText : null });
