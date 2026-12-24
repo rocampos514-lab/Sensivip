@@ -117,6 +117,13 @@
   }
 
   /* ---------- Carga ---------- */
+  // La huella de la clave no se puede leer: hay que pedir las columnas una por una.
+  async function apiKeyRows(mid) {
+    const q = function (cols) { return db.from("api_keys").select(cols).eq("merchant_id", mid).order("created_at", { ascending: false }); };
+    const r = await q("id, hint, created_at, last_used_at, store_id");
+    // Sin varios comercios en la base todavía no existe store_id.
+    return r.error && r.error.code === "42703" ? q("id, hint, created_at, last_used_at") : r;
+  }
   async function load() {
     const sess = (await db.auth.getSession()).data.session;
     if (!sess) return null;
@@ -132,7 +139,7 @@
       db.from("products").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
       db.from("payment_links").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
       db.from("orders").select("*").eq("merchant_id", mid).gte("created_at", since).order("created_at", { ascending: false }).limit(2000),
-      db.from("api_keys").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
+      apiKeyRows(mid),
       db.from("webhook_endpoints").select("*").eq("merchant_id", mid).maybeSingle(),
       db.from("webhook_deliveries").select("*, orders(*)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25),
       db.from("plans").select("*").order("sort").order("price_pyg"),
