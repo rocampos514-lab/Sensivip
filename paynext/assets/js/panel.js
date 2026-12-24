@@ -626,17 +626,17 @@
   function storesSection() {
     const limit = storeLimit(), total = extras().length + 1, m = D.merchant;
     const paused = m.status === "paused";
-    const row = function (name, website, logo, status, id) {
-      return '<li><span class="acct-icon store-mark" aria-hidden="true">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : esc(initials(name))) + '</span><div><div class="a-title">' + esc(name) + '</div><div class="a-sub">' + (website ? esc(website.replace(/^https?:\/\//, "")) : "Sin sitio web") + "</div></div>" +
+    const row = function (name, website, logo, status, id, code) {
+      return '<li><span class="acct-icon store-mark" aria-hidden="true">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : esc(initials(name))) + '</span><div><div class="a-title">' + esc(name) + '</div><div class="a-sub">' + (code ? "ID " + esc(code) + " · " : "") + (website ? esc(website.replace(/^https?:\/\//, "")) : "Sin sitio web") + "</div></div>" +
         '<div class="a-end">' + status + '<button class="btn-text" type="button" data-edit-store="' + id + '">Editar</button></div></li>';
     };
     const pill = function (ok, label) { return '<span class="status ' + (ok ? "st-ok" : "st-off") + '">' + (label || (ok ? "Activo" : "Pausado")) + "</span>"; };
     const several = !!D.stores && (limit > 1 || multi());
     return '<section class="sheet"><div class="sheet-head"><h2>' + (several ? "Comercios" : "Comercio") + (several && limit < 100 ? '<span class="sub">' + total + " de " + limit + " de tu plan</span>" : "") + "</h2>" +
       (several && total < limit ? '<button class="btn btn-ghost btn-sm" type="button" data-add-store>' + ICON.plus + "Agregar comercio</button>" : "") + '</div><ul class="acct-list">' +
-      row(m.tradeName, m.website, m.logoUrl, pill(!paused && m.primaryActive !== false), "main") +
+      row(m.tradeName, m.website, m.logoUrl, pill(!paused && m.primaryActive !== false), "main", m.commerceId) +
       extras().map(function (s, i) {
-        return row(s.name, s.website, s.logoUrl, i + 2 > limit ? pill(false, "Fuera de tu plan") : pill(s.active && !paused), s.id);
+        return row(s.name, s.website, s.logoUrl, i + 2 > limit ? pill(false, "Fuera de tu plan") : pill(s.active && !paused), s.id, s.commerceId);
       }).join("") + "</ul>" +
       (several ? '<p class="store-note">Todos cobran en las mismas cuentas y comparten las verificaciones y el espacio de tu plan.</p>' : "") + "</section>";
   }
@@ -647,7 +647,7 @@
       b.addEventListener("click", function () {
         const m = D.merchant;
         storeForm(b.dataset.editStore === "main"
-          ? { main: true, name: m.tradeName, website: m.website, category: m.category, logoPath: m.logoPath, active: m.primaryActive !== false }
+          ? { main: true, commerceId: m.commerceId, name: m.tradeName, website: m.website, category: m.category, logoPath: m.logoPath, active: m.primaryActive !== false }
           : extras().find(function (s) { return s.id === b.dataset.editStore; }));
       });
     });
@@ -657,6 +657,7 @@
     const main = !!(s && s.main);
     openDrawer(s ? "Editar comercio" : "Nuevo comercio",
       '<form novalidate data-store-form><div class="form-grid">' +
+      (s && s.commerceId ? '<div class="full id-line"><span>ID de comercio</span><code>' + esc(s.commerceId) + "</code>" + copyId(s.commerceId) + "</div>" : "") +
       field({ name: "name", label: "Nombre comercial", value: s ? s.name : "", rules: "required", full: true, attrs: ' maxlength="60" autocomplete="off"', hint: "Lo ven tus clientes al pagar." }) +
       (main || sameSettings() ? field({ name: "category", label: "Rubro", type: "select", full: true, value: (s && s.category) || "Otro", options: CATEGORIES }) : "") +
       field({ name: "site", label: "Sitio web", type: "url", value: s ? s.website : "", rules: "url", full: true, placeholder: "https://", hint: "Opcional" }) +
@@ -666,6 +667,7 @@
       '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (s ? "Guardar" : "Crear comercio") + "</button></div></form>",
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+        $$("[data-copy-id]", body).forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copyId, "ID"); }); });
         const del = $("[data-delete-store]", body);
         if (del) del.addEventListener("click", function () {
           confirmAction("Eliminar comercio", "«" + s.name + "» se elimina junto con su clave de API y su webhook.", "Eliminar", async function () {
@@ -1461,20 +1463,24 @@
   });
 
   /* ---------- API key ---------- */
+  function copyId(id) { return '<button class="copy-btn" type="button" data-copy-id="' + esc(id) + '" aria-label="Copiar ID de comercio">' + ICON.copy + "</button>"; }
+  function commerceIds() {
+    const list = [{ name: D.merchant.tradeName, commerceId: D.merchant.commerceId }].concat(extras()).filter(function (c) { return c.commerceId; });
+    if (!list.length) return "";
+    return '<section class="sheet"><div class="sheet-head"><h2>ID de comercio<span class="sub">commerce_id en cada petición</span></h2></div>' +
+      list.map(function (c) { return '<div class="key-row"><div><h3>' + esc(c.name) + '</h3></div><div class="key-box"><code>' + esc(c.commerceId) + "</code>" + copyId(c.commerceId) + "</div><span></span></div>"; }).join("") + "</section>";
+  }
   views.api = function () {
-    const picker = storePicker();
-    // La lista de IP es de la cuenta; la clave es de cada comercio.
-    const k = viewStore ? Object.assign({ hint: null, createdAt: null, lastUsed: null, secret: null }, D.apiKeys.byStore[viewStore], { publishable: D.apiKeys.publishable, allowlist: D.apiKeys.allowlist }) : D.apiKeys;
-    const saveKey = function () { if (viewStore) D.apiKeys.byStore[viewStore] = { hint: k.hint, createdAt: k.createdAt, lastUsed: k.lastUsed, secret: k.secret }; };
-    const saveList = function (next) { D.apiKeys.allowlist = k.allowlist = next; };
+    const k = D.apiKeys;
     view.innerHTML =
       '<div class="page-head"><div><h1>API key</h1><p>Usá la clave secreta solo desde tu servidor. Nunca la incluyas en una app o en el navegador.</p></div>' +
-      '<div class="page-actions">' + picker + '<a class="btn btn-ghost btn-sm" href="../docs/">Ver documentación</a></div></div>' +
+      '<div class="page-actions"><a class="btn btn-ghost btn-sm" href="../docs/">Ver documentación</a></div></div>' +
       '<section class="sheet"><dl class="api-meta"><div><dt>Clave secreta</dt><dd>' + (k.hint ? "Activa" : "Sin generar") + "</dd></div><div><dt>Creada</dt><dd>" + (k.createdAt ? dateLong(k.createdAt) : "—") + "</dd></div><div><dt>Último uso</dt><dd>" + (k.lastUsed ? whenShort(k.lastUsed) : "Sin uso") + "</dd></div></dl></section>" +
       '<section class="sheet"><div class="sheet-head"><h2>Claves de producción</h2></div>' +
       '<div class="key-row"><div><h3>Clave pública</h3><p>Identifica tu comercio en el checkout.</p></div><div class="key-box"><code data-pk>' + esc(k.publishable) + '</code><button class="copy-btn" type="button" data-copy-key="pk" aria-label="Copiar clave pública">' + ICON.copy + "</button></div><span></span></div>" +
       '<div class="key-row"><div><h3>Clave secreta</h3><p data-sk-note></p></div><div class="key-box"><code data-sk></code><button class="copy-btn" type="button" data-copy-key="sk" aria-label="Copiar clave secreta" hidden>' + ICON.copy + '</button></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-roll>' + ICON.refresh + '<span data-roll-label></span></button></div></section>' +
+      commerceIds() +
       '<section class="sheet"><div class="sheet-head"><h2>IP permitidas</h2><span class="muted" style="font-size:13px">Si la lista está vacía se aceptan solicitudes desde cualquier IP.</span></div><ul class="ip-list" data-ips></ul>' +
       '<form class="ip-add" novalidate data-ip-form>' + field({ name: "ip", label: '<span class="sr-only">Nueva IP</span>', rules: "required ip", placeholder: "Ej.: 181.124.32.18" }).replace('<div class="field">', '<div class="field" style="flex:1">') +
       '<button class="btn btn-ghost btn-sm" type="submit" style="height:42px;align-self:flex-end">Agregar</button></form></section>';
@@ -1485,13 +1491,13 @@
       $("[data-roll-label]").textContent = k.hint ? "Regenerar" : "Generar clave";
     };
     drawKey();
-    bindStorePicker(views.api);
+    $$("[data-copy-id]", view).forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copyId, "ID"); }); });
     $$("[data-copy-key]").forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copyKey === "pk" ? k.publishable : k.secret, b.dataset.copyKey === "pk" ? "Clave pública" : "Clave secreta"); }); });
     const roll = async function () {
-      const r = await attempt(function () { return window.PN_API.rotateKey(viewStore); });
+      const r = await attempt(function () { return window.PN_API.rotateKey(); });
       if (!r.ok) return;
       k.secret = r.value; k.hint = r.value.slice(0, 11) + "…" + r.value.slice(-4); k.createdAt = new Date().toISOString(); k.lastUsed = null;
-      saveKey(); views.api(); toast("Clave secreta generada. Copiala ahora.");
+      views.api(); toast("Clave secreta generada. Copiala ahora.");
     };
     $("[data-roll]").addEventListener("click", function () {
       if (!k.hint) { roll(); return; }
@@ -1503,7 +1509,7 @@
         b.addEventListener("click", async function () {
           const next = k.allowlist.filter(function (x) { return x !== b.dataset.rmIp; });
           const r = await attempt(function () { return window.PN_API.allowlist(next); }, "IP quitada");
-          if (r.ok) { saveList(next); drawIps(); }
+          if (r.ok) { k.allowlist = next; drawIps(); }
         });
       });
     };
@@ -1514,7 +1520,7 @@
       const next = k.allowlist.concat(ip);
       const r = await submitting(form, function () { return window.PN_API.allowlist(next); }, "IP agregada");
       if (!r.ok) return;
-      saveList(next); form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps();
+      k.allowlist = next; form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps();
     });
   };
 

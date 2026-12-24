@@ -57,7 +57,7 @@
   /* ---------- Transformaciones fila → modelo del panel ---------- */
   function mapMerchant(m) {
     return {
-      id: m.id, slug: m.slug, publicKey: m.public_key, merchantId: "mch_" + m.id.replace(/-/g, "").slice(0, 10),
+      id: m.id, slug: m.slug, publicKey: m.public_key, commerceId: m.commerce_code || null, merchantId: m.commerce_code ? "ID " + m.commerce_code : "mch_" + m.id.replace(/-/g, "").slice(0, 10),
       tradeName: m.trade_name, legalName: m.legal_name, ruc: m.ruc, category: m.category, city: m.city, address: m.address,
       email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
       createdAt: m.created_at,
@@ -71,7 +71,7 @@
   }
   function logoUrl(path) { return path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + path : null; }
   function mapStore(s) {
-    return { id: s.id, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), category: s.category, active: s.active, createdAt: s.created_at,
+    return { id: s.id, commerceId: s.commerce_code || null, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), category: s.category, active: s.active, createdAt: s.created_at,
       webhook: { url: s.webhook_url || "", secret: s.webhook_url ? s.webhook_secret : null, events: s.webhook_events, active: s.webhook_active, saved: !!s.webhook_url } };
   }
   function mapKey(k) { return { hint: k.hint, createdAt: k.created_at, lastUsed: k.last_used_at || null }; }

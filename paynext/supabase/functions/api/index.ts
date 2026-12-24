@@ -23,10 +23,37 @@ async function sha256Hex(s: string): Promise<string> {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Cuenta y comercio de la clave. Cada comercio ve solo sus productos y órdenes. */
-type Ctx = { id: string; store: string | null; multi: boolean };
+/** Cuenta de la clave y comercio al que apunta la petición (store: null = el primero, undefined = todos). */
+type Commerce = { store: string | null; code: string };
+type Ctx = { id: string; keyStore: string | null; store: string | null | undefined; multi: boolean; commerces: Commerce[] };
 // deno-lint-ignore no-explicit-any
-const mine = (q: any, c: Ctx) => !c.multi ? q : c.store ? q.eq("store_id", c.store) : q.is("store_id", null);
+const mine = (q: any, c: Ctx) => !c.multi || c.store === undefined ? q : c.store ? q.eq("store_id", c.store) : q.is("store_id", null);
+const commerceId = (c: Ctx, store: string | null | undefined) => c.commerces.find((x) => x.store === (store ?? null))?.code || null;
+
+/** Comercios de la cuenta. Vacío mientras la base no tenga los ID. */
+async function commercesOf(merchantId: string): Promise<Commerce[]> {
+  const main = await db.from("merchants").select("commerce_code").eq("id", merchantId).single();
+  if (main.error?.code === "42703") return [];
+  const rest = await db.from("stores").select("id, commerce_code").eq("merchant_id", merchantId);
+  if (main.error || rest.error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
+  return [{ store: null, code: String(main.data.commerce_code) }, ...(rest.data ?? []).map((s) => ({ store: s.id as string, code: String(s.commerce_code) }))];
+}
+
+/** Fija el comercio de la petición según su commerce_id. */
+function useCommerce(c: Ctx, asked: unknown, required: boolean) {
+  if (!c.commerces.length) return;
+  c.multi = true;
+  const code = asked == null || asked === "" ? "" : String(asked);
+  if (code) {
+    const found = c.commerces.find((x) => x.code === code);
+    if (!found) throw new ApiError(404, "not_found", "No hay un comercio con ese commerce_id en tu cuenta.", "commerce_id");
+    if (c.keyStore && found.store !== c.keyStore) throw new ApiError(403, "commerce_mismatch", "Esa clave es de otro comercio.", "commerce_id");
+    c.store = found.store;
+  } else if (c.keyStore) c.store = c.keyStore;
+  else if (c.commerces.length === 1) c.store = null;
+  else if (required) throw new ApiError(400, "invalid_request", "Falta commerce_id: tu cuenta tiene varios comercios.", "commerce_id");
+  else c.store = undefined;
+}
 
 async function authenticate(req: Request): Promise<Ctx> {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
@@ -36,8 +63,9 @@ async function authenticate(req: Request): Promise<Ctx> {
   if (data.limited) throw new ApiError(429, "rate_limited", "Demasiadas solicitudes. Límite: 60 por minuto.");
   if (!data.active) throw new ApiError(403, "merchant_inactive", "El comercio no puede operar en este momento.");
   await checkIp(req, data.merchant_id as string);
-  // La base informa el comercio solo cuando ya admite varios.
-  return { id: data.merchant_id as string, store: (data.store_id ?? null) as string | null, multi: "store_id" in data };
+  const id = data.merchant_id as string, keyStore = (data.store_id ?? null) as string | null;
+  // La base informa el comercio de la clave solo cuando ya admite varios.
+  return { id, keyStore, store: keyStore, multi: "store_id" in data, commerces: await commercesOf(id) };
 }
 
 // Misma dirección escrita de distintas formas (IPv6) se compara igual.
@@ -67,13 +95,14 @@ async function checkIp(req: Request, merchantId: string) {
   }
 }
 
-const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token, product_id, product_name, qty, delivery, shipping, products!product_id(*)";
+const COLS = "id, number, status, amount, currency, method, merchant_reference, reference, customer_name, customer_email, return_url, expires_at, created_at, verified_at, public_token, product_id, product_name, qty, delivery, shipping, products!product_id(*), store_id";
 
 // deno-lint-ignore no-explicit-any
-function shape(o: any) {
+function shape(o: any, ctx: Ctx) {
   const out: Record<string, unknown> = {
     id: "ord_" + o.number, status: o.status, amount: Number(o.amount), currency: o.currency, method: o.method,
     reference: o.merchant_reference || null,
+    commerce_id: commerceId(ctx, o.store_id),
     customer: { name: o.customer_name || null, email: o.customer_email || null },
     created_at: o.created_at, expires_at: o.expires_at,
   };
@@ -293,7 +322,7 @@ async function createOrder(ctx: Ctx, body: Record<string, unknown>) {
     throw new ApiError(500, "server_error", "No pudimos crear la orden.");
   }
   const { data: o } = await db.from("orders").select(COLS).eq("id", created.id).single();
-  return shape(o);
+  return shape(o, ctx);
 }
 
 async function handle(req: Request): Promise<Response> {
@@ -301,22 +330,31 @@ async function handle(req: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/(functions\/v1\/)?api/, "").replace(/\/+$/, "");
   const ctx = await authenticate(req);
 
+  const asked = url.searchParams.get("commerce_id");
+
   if (path === "/v1/products" && req.method === "GET") {
+    useCommerce(ctx, asked, true);
     const { data, error } = await mine(db.from("products").select(PRODUCT_COLS).eq("merchant_id", ctx.id).eq("active", true), ctx).order("created_at", { ascending: false }).limit(200);
     if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
     return json(200, { data: await shapeProducts(data ?? []) });
   }
   const prod = /^\/v1\/products\/([^/]+)$/.exec(path);
-  if (prod && req.method === "GET") return json(200, (await shapeProducts([await findProduct(ctx, prod[1])]))[0]);
+  if (prod && req.method === "GET") {
+    useCommerce(ctx, asked, false);
+    return json(200, (await shapeProducts([await findProduct(ctx, prod[1])]))[0]);
+  }
   if (path === "/v1/orders" && req.method === "POST") {
     const raw = await req.text();
     if (raw.length > 8000) throw new ApiError(400, "invalid_request", "El cuerpo es demasiado grande.");
     let body: unknown;
     try { body = JSON.parse(raw); } catch { throw new ApiError(400, "invalid_request", "El cuerpo debe ser JSON válido."); }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_request", "El cuerpo debe ser un objeto JSON.");
-    return json(201, await createOrder(ctx, body as Record<string, unknown>));
+    const order = body as Record<string, unknown>;
+    useCommerce(ctx, order.commerce_id ?? asked, true);
+    return json(201, await createOrder(ctx, order));
   }
   if (path === "/v1/orders" && req.method === "GET") {
+    useCommerce(ctx, asked, false);
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 20));
     let q = mine(db.from("orders").select(COLS).eq("merchant_id", ctx.id), ctx).order("created_at", { ascending: false }).limit(limit);
     const st = url.searchParams.get("status");
@@ -324,15 +362,16 @@ async function handle(req: Request): Promise<Response> {
     const ref = url.searchParams.get("reference");
     if (ref) q = q.eq("merchant_reference", ref.slice(0, 64));
     const { data } = await q;
-    return json(200, { data: (data ?? []).map(shape) });
+    return json(200, { data: (data ?? []).map((o) => shape(o, ctx)) });
   }
   const one = /^\/v1\/orders\/([^/]+)$/.exec(path);
   if (one && req.method === "GET") {
     const id = ORDER_ID.exec(one[1]);
     if (!id) throw new ApiError(404, "not_found", "La orden no existe.");
+    useCommerce(ctx, asked, false);
     const { data: o } = await mine(db.from("orders").select(COLS).eq("merchant_id", ctx.id).eq("number", Number(id[1])), ctx).maybeSingle();
     if (!o) throw new ApiError(404, "not_found", "La orden no existe.");
-    return json(200, shape(o));
+    return json(200, shape(o, ctx));
   }
   if (path.startsWith("/v1/")) throw new ApiError(path.startsWith("/v1/orders") ? 405 : 404, "not_found", "Ruta o método no disponible.");
   throw new ApiError(404, "not_found", "Ruta no encontrada.");

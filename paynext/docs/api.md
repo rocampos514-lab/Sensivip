@@ -33,7 +33,19 @@ Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app
 
 El límite es de 60 solicitudes por minuto por cuenta.
 
-Si tu cuenta tiene varios comercios, cada uno tiene su propia clave y su propio webhook. Una clave solo crea y consulta las órdenes y los productos de su comercio. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.
+La clave es de la cuenta y sirve para todos sus comercios. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.
+
+## Comercios
+
+Cada comercio tiene un ID de 6 dígitos, `commerce_id`. Lo ves en el panel, en **Mi comercio** y en **API key**.
+
+| Solicitud | `commerce_id` |
+|---|---|
+| Crear una orden | En el cuerpo |
+| Listar productos | En la dirección: `?commerce_id=482913` |
+| Listar órdenes o consultar una | Opcional, en la dirección, para filtrar por comercio |
+
+Es obligatorio para crear órdenes y listar productos si tu cuenta tiene más de un comercio. Con uno solo se puede omitir. Las respuestas y los webhooks incluyen el `commerce_id` de cada orden. Cada comercio tiene su propio webhook.
 
 En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu servidor. Si la lista está vacía se aceptan solicitudes desde cualquier IP. Si tu servidor sale por IPv6, agregá también esa dirección.
 
@@ -43,6 +55,7 @@ En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu 
 
 | Campo | Tipo | Detalle |
 | --- | --- | --- |
+| `commerce_id` | texto | El comercio que cobra, 6 dígitos. Ver [Comercios](#comercios). |
 | `amount` | número | **Obligatorio si no enviás `product_id`.** En guaraníes, entero entre 1.000 y 500.000.000. En dólares, de 1 a 100.000 con hasta dos decimales. |
 | `product_id` | texto | Vende un producto de tu catálogo. Ver [Vender productos](#vender-productos). |
 | `method` | `transfer` o `binance` | El medio que eligió el comprador en tu tienda. `transfer` cobra en guaraníes y `binance` en dólares. |
@@ -59,6 +72,7 @@ curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{
+    "commerce_id": "482913",
     "method": "transfer",
     "amount": 289000,
     "reference": "PED-10432",
@@ -73,7 +87,7 @@ const res = await fetch("https://paynext.com.py/api/v1/orders", {
     Authorization: `Bearer ${process.env.PAYNEXT_SECRET_KEY}`,
     "Content-Type": "application/json"
   },
-  body: JSON.stringify({ method: "transfer", amount: 289000, reference: "PED-10432" })
+  body: JSON.stringify({ commerce_id: "482913", method: "transfer", amount: 289000, reference: "PED-10432" })
 });
 const order = await res.json();
 if (!res.ok) throw new Error(order.error.message);
@@ -89,7 +103,7 @@ curl_setopt_array($ch, [
     "Authorization: Bearer " . getenv("PAYNEXT_SECRET_KEY"),
     "Content-Type: application/json"
   ],
-  CURLOPT_POSTFIELDS => json_encode(["method" => "binance", "amount" => 25.50, "reference" => "PED-10433"])
+  CURLOPT_POSTFIELDS => json_encode(["commerce_id" => "482913", "method" => "binance", "amount" => 25.50, "reference" => "PED-10433"])
 ]);
 $order = json_decode(curl_exec($ch), true);
 // header("Location: " . $order["checkout_url"]);
@@ -100,6 +114,7 @@ Respuesta:
 ```json
 {
   "id": "ord_10432",
+  "commerce_id": "482913",
   "status": "pending",
   "amount": 289000,
   "currency": "PYG",
@@ -155,6 +170,7 @@ curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{
+    "commerce_id": "482913",
     "method": "transfer",
     "product_id": "100001",
     "variant_id": "482913",
@@ -168,6 +184,7 @@ El comprador ve su compra en la página de Paynext cuando el pago se verifica. T
 ```json
 {
   "id": "ord_10434",
+  "commerce_id": "482913",
   "status": "verified",
   "amount": 80000,
   "product": { "id": "100001", "name": "Licencia Pro · 7 días", "variant_id": "482913", "quantity": 2 },
@@ -241,6 +258,7 @@ Configurá la dirección y los eventos en el panel, en **Webhook**. La direcció
   "created_at": "2026-12-19T21:56:12+00:00",
   "data": {
     "order_id": "ord_10432",
+    "commerce_id": "482913",
     "status": "verified",
     "reference": "PED-10432",
     "amount": 289000,
