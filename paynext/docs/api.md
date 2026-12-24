@@ -35,6 +35,8 @@ El límite es de 60 solicitudes por minuto por cuenta.
 
 La clave es de la cuenta y sirve para todos sus comercios. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.
 
+El cupo se cuenta por cada mes del plan y por separado para transferencia y Binance Pay. Al completarse, las órdenes nuevas usan los créditos de la cuenta, que se compran en el panel, en **Uso**. Sin créditos, la creación responde `quota_exceeded`.
+
 ## Comercios
 
 Cada comercio tiene un ID de 6 dígitos, `commerce_id`. Lo ves en el panel, en **Mi comercio** y en **API key**.
@@ -326,7 +328,7 @@ Todos los errores tienen esta forma. `param` indica el campo cuando corresponde.
 | 401 | `unauthorized` | Clave ausente, inválida o revocada. |
 | 403 | `merchant_inactive` | El comercio está en revisión, en pausa o suspendido. |
 | 403 | `ip_not_allowed` | La solicitud llegó desde una IP que no está en tu lista. El mensaje indica cuál. |
-| 403 | `quota_exceeded` | Alcanzaste las verificaciones de tu plan en el mes. |
+| 403 | `quota_exceeded` | Se completó el cupo del mes del plan para ese medio y la cuenta no tiene créditos. |
 | 404 | `not_found` | La orden, el producto o la ruta no existe. |
 | 405 | `not_found` | Método HTTP no disponible en esa ruta. |
 | 409 | `out_of_stock` | No hay stock o licencias suficientes. |
