@@ -92,6 +92,15 @@
     const s = id && extras().find(function (x) { return x.id === id; });
     return s ? s.name : D.merchant.tradeName;
   }
+  // Cuenta cuyas órdenes se están mirando: la propia o, en administración, la de un comercio (solo lectura).
+  let other = null;
+  const src = function () { return other || D; };
+  const srcMulti = function () { return (src().stores || []).length > 0; };
+  const srcStoreName = function (id) {
+    if (!other) return storeName(id);
+    const s = id && other.stores.find(function (x) { return x.id === id; });
+    return s ? s.name : other.tradeName;
+  };
   function storeOptions() {
     return [["main", D.merchant.tradeName]].concat(extras().map(function (s) { return [s.id, s.name]; }));
   }
@@ -1283,15 +1292,15 @@
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Hora</th><th>Concepto</th><th>Destino</th><th>Referencia</th><th class="r">Monto</th><th class="r">Comisión</th></tr></thead><tbody data-m-rows></tbody></table></div>' +
       '<div class="table-foot" data-m-foot></div></section>';
     let rows = [];
-    const anyVerified = D.orders.some(function (o) { return o.status === "verified"; });
+    const anyVerified = src().orders.some(function (o) { return o.status === "verified"; });
     const dest = function (o) {
-      if (o.method === "binance") return D.channels.binance ? "Binance Pay · " + D.channels.binance.payId.slice(-4) : "Binance Pay";
-      const acc = D.channels.bank.find(function (a) { return a.currency === o.currency; }) || D.channels.bank[0];
+      if (o.method === "binance") return src().channels.binance ? "Binance Pay · " + src().channels.binance.payId.slice(-4) : "Binance Pay";
+      const acc = src().channels.bank.find(function (a) { return a.currency === o.currency; }) || src().channels.bank[0];
       return acc ? acc.bank + " " + maskNumber(acc.number) : "Cuenta bancaria";
     };
     const draw = function () {
       const q = $("[data-m-q]").value.trim().toLowerCase(), m = $("[data-m-m]").value, c = $("[data-m-c]").value;
-      rows = D.orders.filter(function (o) {
+      rows = src().orders.filter(function (o) {
         if (o.status !== "verified") return false;
         if (m && o.method !== m) return false;
         if (c && o.currency !== c) return false;
@@ -1318,7 +1327,7 @@
       $("[data-m-rows]").innerHTML = html || (anyVerified
         ? '<tr><td colspan="6"><div class="empty"><strong>Sin movimientos</strong>No hay pagos verificados con esos filtros.</div></td></tr>'
         : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay movimientos</strong><p>Cuando se verifique el primer pago, aparece acá con su monto, referencia y destino.</p></div></td></tr>');
-      $("[data-m-foot]").innerHTML = "<span>" + rows.length + (rows.length === 1 ? " movimiento" : " movimientos") + "</span><span>El dinero llega directo a tus cuentas. Paynext no retiene fondos.</span>";
+      $("[data-m-foot]").innerHTML = "<span>" + rows.length + (rows.length === 1 ? " movimiento" : " movimientos") + "</span><span>El dinero llega directo a " + (other ? "las cuentas del comercio" : "tus cuentas") + ". Paynext no retiene fondos.</span>";
     };
     ["[data-m-q]", "[data-m-m]", "[data-m-c]"].forEach(function (s) { $(s).addEventListener(s === "[data-m-q]" ? "input" : "change", draw); });
     $("[data-export]").addEventListener("click", function () {
@@ -1346,7 +1355,7 @@
       '<div class="page-head"><div><h1>Órdenes</h1><p>Cada orden se cierra sola cuando el pago coincide en monto y referencia.</p></div></div>' +
       '<section class="sheet"><div class="tabs" role="tablist" aria-label="Estado de la orden">' +
       tabs.map(function (t) {
-        const c = t[0] === "all" ? D.orders.length : D.orders.filter(function (o) { return o.status === t[0]; }).length;
+        const c = t[0] === "all" ? src().orders.length : src().orders.filter(function (o) { return o.status === t[0]; }).length;
         return '<button role="tab" type="button" data-tab="' + t[0] + '" aria-selected="' + (orderTab === t[0]) + '">' + t[1] + '<span class="count">' + c + "</span></button>";
       }).join("") + "</div>" +
       '<div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="o-q">Buscar orden</label><input id="o-q" type="search" placeholder="Orden, cliente o referencia" value="' + esc(q0) + '" data-o-q></div>' +
@@ -1356,7 +1365,7 @@
     const PER = 12;
     const draw = function () {
       const q = $("[data-o-q]").value.trim().toLowerCase(), m = $("[data-o-m]").value;
-      const list = D.orders.filter(function (o) {
+      const list = src().orders.filter(function (o) {
         if (orderTab !== "all" && o.status !== orderTab) return false;
         if (m && o.method !== m) return false;
         if (q && (o.id + " " + o.customer + " " + o.reference + " " + (o.merchantRef || "") + " " + o.email).toLowerCase().indexOf(q) < 0) return false;
@@ -1366,11 +1375,11 @@
       orderPage = Math.min(orderPage, pages - 1);
       const slice = list.slice(orderPage * PER, orderPage * PER + PER);
       $("[data-o-rows]").innerHTML = slice.length ? slice.map(function (o) {
-        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small>" + (multi() ? "<small>" + esc(storeName(o.storeId)) + "</small>" : "") + "</div></td>" +
+        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small>" + (srcMulti() ? "<small>" + esc(srcStoreName(o.storeId)) + "</small>" : "") + "</div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(o.customer) + "</span><small>" + esc(o.email) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.product) + (o.qty > 1 ? ' <span class="muted">× ' + o.qty + "</span>" : "") + "</td>" +
           '<td data-m="hide">' + methodTag(o.method) + (o.reference ? '<div class="muted" style="font-size:12.5px;margin-top:3px">' + (o.method === "binance" ? "Order ID " : "Op. ") + '<span class="code-pill">' + esc(o.reference) + "</span></div>" : "") + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
-      }).join("") : (D.orders.length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p><a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a></div></td></tr>');
+      }).join("") : (src().orders.length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p>' + (other ? "" : '<a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a>') + '</div></td></tr>');
       $("[data-o-count]").textContent = list.length ? (orderPage * PER + 1) + "–" + Math.min(list.length, orderPage * PER + PER) + " de " + list.length + " órdenes" : "0 órdenes";
       $("[data-prev]").disabled = orderPage === 0;
       $("[data-next]").disabled = orderPage >= pages - 1;
@@ -1401,7 +1410,7 @@
   }
 
   function openOrder(id) {
-    const o = D.orders.find(function (x) { return x.id === id; });
+    const o = src().orders.find(function (x) { return x.id === id; });
     if (!o) return;
     const created = new Date(o.createdAt);
     let tl = '<li class="done">Orden creada' + (o.origin === "api" ? " por API" : " desde un enlace de pago") + "<small>" + whenShort(o.createdAt) + "</small></li>";
@@ -1410,18 +1419,18 @@
     if (o.status === "expired") tl += '<li class="fail">Orden vencida sin pago' + (o.expiresAt ? "<small>" + whenShort(o.expiresAt) + "</small>" : "") + "</li>";
     if (o.detectedAt) tl += '<li class="done">' + (o.method === "binance" ? "Pago detectado en Binance Pay" : "Aviso de transferencia recibido" + (o.fromBank ? " de " + esc(o.fromBank) : "")) + "<small>" + whenShort(o.detectedAt) + "</small></li>";
     if (o.status === "verified") tl += '<li class="done">Pago verificado' + (o.verifiedAt ? "<small>" + whenShort(o.verifiedAt) + (o.verifySeconds ? " · " + secs(o.verifySeconds) : "") + "</small>" : "") + "</li>";
-    if (o.status === "review") tl += '<li class="warn">' + esc(o.reviewReason || "El pago no coincide exactamente con la orden") + "<small>Requiere tu aprobación</small></li>";
+    if (o.status === "review") tl += '<li class="warn">' + esc(o.reviewReason || "El pago no coincide exactamente con la orden") + "<small>" + (other ? "Pendiente de aprobación del comercio" : "Requiere tu aprobación") + "</small></li>";
     if (o.status === "rejected") tl += '<li class="fail">' + esc(o.rejectReason || "Pago rechazado") + "</li>";
 
     openDrawer(o.id,
       '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="detail-amount">' + moneyHTML(o.amount, o.currency) + "</div>" + statusPill(o.status) + "</div>" +
       (o.product ? '<p class="muted" style="margin-top:4px">' + esc(o.product) + (o.qty > 1 ? " × " + o.qty : "") + "</p>" : "") + "</div>" +
       '<div class="drawer-section"><h3>Detalle</h3><dl class="kv">' +
-      (multi() ? "<dt>Comercio</dt><dd>" + esc(storeName(o.storeId)) + "</dd>" : "") +
+      (srcMulti() ? "<dt>Comercio</dt><dd>" + esc(srcStoreName(o.storeId)) + "</dd>" : "") +
       "<dt>Cliente</dt><dd>" + esc(o.customer || "—") + (o.email ? '<br><span class="muted">' + esc(o.email) + "</span>" : "") + "</dd>" +
       "<dt>Método</dt><dd>" + methodTag(o.method) + "</dd>" +
       (o.reference ? "<dt>" + (o.method === "binance" ? "Order ID Binance" : "N.º de operación") + '</dt><dd><span class="code-pill">' + esc(o.reference) + "</span></dd>" : "") +
-      (o.merchantRef ? '<dt>Tu referencia</dt><dd><span class="code-pill">' + esc(o.merchantRef) + "</span></dd>" : "") +
+      (o.merchantRef ? '<dt>' + (other ? "Referencia del comercio" : "Tu referencia") + '</dt><dd><span class="code-pill">' + esc(o.merchantRef) + "</span></dd>" : "") +
       (o.fromBank ? "<dt>Banco de origen</dt><dd>" + esc(o.fromBank) + "</dd>" : "") +
       "<dt>Creada</dt><dd>" + dateLong(created) + ", " + time(created) + "</dd>" +
       (o.status === "verified" && o.fee != null ? "<dt>Comisión</dt><dd>" + money(o.fee, o.currency) + "</dd>" : "") +
@@ -1429,7 +1438,7 @@
       deliverySection(o) +
       (o.receiptPath ? '<div class="drawer-section"><h3>Comprobante del cliente</h3><button class="btn btn-ghost btn-sm" type="button" data-receipt>Abrir comprobante</button><p class="muted" style="margin-top:8px;font-size:12.5px">Se conserva 30 días desde que se subió.</p></div>' : "") +
       '<div class="drawer-section"><h3>Historial</h3><ol class="timeline">' + tl + "</ol></div>" +
-      (o.status === "review" ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : ""),
+      (o.status === "review" && !other ? '<div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-reject>Rechazar</button><button class="btn btn-primary btn-sm" type="button" data-approve>Aprobar pago</button></div>' : ""),
       function (body) {
         const approve = $("[data-approve]", body), reject = $("[data-reject]", body), rcp = $("[data-receipt]", body);
         if (rcp) rcp.addEventListener("click", async function () {
@@ -2005,6 +2014,7 @@
       openDrawer(m.tradeName,
         '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctState(m) + (act ? "<div>" + act + "</div>" : "") + "</div>" +
         (m.activationRequestedAt ? '<p class="muted" style="margin-top:8px;font-size:12.5px">Pidió la activación el ' + dateLong(m.activationRequestedAt) + "</p>" : "") + "</div>" +
+        '<div class="drawer-section adm-open"><button class="btn btn-ghost btn-sm" type="button" data-m-view="movimientos">Ver movimientos</button><button class="btn btn-ghost btn-sm" type="button" data-m-view="ordenes">Órdenes</button></div>' +
         '<div class="drawer-section"><h3>Para validar antes de activar</h3><ul class="checklist">' + checks.map(function (c) { return '<li class="' + (c[0] ? "ok" : "no") + '">' + (c[0] ? "✓ " : "✗ ") + c[1] + "</li>"; }).join("") + "</ul></div>" +
         '<div class="drawer-section"><h3>Contacto</h3><dl class="kv">' +
         kv("Titular de la cuenta", esc(m.ownerName)) + kv("Correo de ingreso", m.ownerEmail ? '<a href="mailto:' + esc(m.ownerEmail) + '">' + esc(m.ownerEmail) + "</a>" : "") +
@@ -2026,6 +2036,9 @@
           kv("Transferencias por mes", pl.included ? nf0.format(pl.included) : "A convenir") + kv("Binance Pay por mes", pl.includedBinance ? nf0.format(pl.includedBinance) : "A convenir") +
           kv("Espacio de comprobantes", fmtMb(pl.storageMb)) + kv("Comercios", pl.maxStores || "") + "</dl>" : '<p class="muted">Todavía no eligió un plan.</p>') + "</div>",
         function (body) {
+          $$("[data-m-view]", body).forEach(function (b) {
+            b.addEventListener("click", function () { closeDrawer(); location.hash = "#/admin-comercio?id=" + encodeURIComponent(m.id) + "&ver=" + b.dataset.mView; });
+          });
           $$("[data-m-set]", body).forEach(function (b) {
             b.addEventListener("click", function () {
               const to = b.dataset.mSet;
@@ -2048,6 +2061,30 @@
     });
     $("[data-a-f]").addEventListener("change", draw);
     window.PN_API.adminMerchants().then(function (rows) { list = rows; draw(); }, function () { $("[data-a-rows]").innerHTML = '<tr><td colspan="6"><div class="empty-block"><strong>No pudimos cargar los comercios</strong><p>Intentá de nuevo en unos segundos.</p></div></td></tr>'; });
+  };
+
+  views.admComercio = async function (params) {
+    const id = params.get("id"), ver = params.get("ver") === "movimientos" ? "movimientos" : "ordenes";
+    const hash = location.hash;
+    view.innerHTML = '<section class="sheet"><div class="sheet-body"><p class="muted">Cargando…</p></div></section>';
+    let data;
+    try { data = await window.PN_API.adminMerchantActivity(id); }
+    catch (e) {
+      if (location.hash === hash) view.innerHTML = '<section class="sheet"><div class="sheet-body"><p class="muted">No pudimos cargar este comercio. <a href="#/admin-comercios">Volver a Comercios</a></p></div></section>';
+      return;
+    }
+    if (location.hash !== hash) return;
+    other = data;
+    orderTab = "all"; orderPage = 0;
+    views[ver](new URLSearchParams());
+    const head = $(".page-head", view);
+    $("h1", head).textContent = data.tradeName;
+    const lead = $("p", head);
+    if (lead) lead.remove();
+    head.insertAdjacentHTML("beforebegin", '<nav class="adm-path" aria-label="Comercio"><a href="#/admin-comercios">‹ Comercios</a><div>' +
+      [["ordenes", "Órdenes"], ["movimientos", "Movimientos"]].map(function (t) {
+        return '<a href="#/admin-comercio?id=' + encodeURIComponent(id) + "&ver=" + t[0] + '"' + (t[0] === ver ? ' aria-current="page"' : "") + ">" + t[1] + "</a>";
+      }).join("") + "</div></nav>");
   };
 
   views.admEntidades = function () {
@@ -2188,19 +2225,20 @@
   };
 
   /* ================= Enrutado ================= */
-  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
+  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admComercio: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
   let currentName = null;
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");
     const parts = hash.split("?");
-    const ADMIN_ROUTES = { "admin-comercios": "admComercios", "admin-entidades": "admEntidades", "admin-planes": "admPlanes" };
+    const ADMIN_ROUTES = { "admin-comercios": "admComercios", "admin-comercio": "admComercio", "admin-entidades": "admEntidades", "admin-planes": "admPlanes" };
     const asked = ADMIN_ROUTES[parts[0]] || parts[0];
     const name = views[asked] && (!/^adm/.test(asked) || D.user.isAdmin) ? asked : "dashboard";
     const params = new URLSearchParams(parts[1] || "");
     chartHosts.length = 0;
     view.classList.remove("view-enter"); void view.offsetWidth; view.classList.add("view-enter");
+    other = null;
     views[name](params);
-    $$(".side-nav a").forEach(function (a) { if (a.dataset.route === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    $$(".side-nav a").forEach(function (a) { if (a.dataset.route === (name === "admComercio" ? "admComercios" : name)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     document.title = TITLES[name] + " · Paynext";
     if (name !== currentName) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
     currentName = name;

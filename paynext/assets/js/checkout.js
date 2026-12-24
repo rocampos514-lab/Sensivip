@@ -20,7 +20,16 @@
   }
   const backToShop = function (status, primary) {
     const u = returnUrl(status);
-    return u ? '<div class="co-actions"><a class="btn ' + (primary === false ? "btn-ghost" : "btn-primary") + '" href="' + esc(u) + '">Volver al comercio</a></div>' : "";
+    return u ? '<div class="co-actions"><a class="btn ' + (primary === false ? "btn-ghost" : "btn-primary") + '" href="' + esc(u) + '">Regresar al comercio</a></div>' : "";
+  };
+  // Sin return_url, el botón lleva al sitio web cargado en el comercio.
+  const shopSite = function () {
+    const raw = String((O && O.merchant && O.merchant.website) || "").trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : "https://" + raw);
+      return u.hostname.indexOf(".") > 0 ? '<div class="co-actions"><a class="btn btn-primary" href="' + esc(u.toString()) + '">Regresar al comercio</a></div>' : "";
+    } catch (e) { return ""; }
   };
   const stage = document.querySelector("[data-stage]");
   const $ = function (s, r) { return (r || document).querySelector(s); };
@@ -626,7 +635,7 @@
       '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="co-ticket-foot"><img src="../../assets/img/logo-mark.svg" alt="" width="9" height="11">Verificado por paynext · Orden ' + esc(O.number) + "</div></article>" +
-      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : RETURN ? backToShop("verified") : O.delivery ? "" : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>') + "</div>",
+      (PLAN ? '<div class="co-actions"><a class="btn btn-primary" href="../">Ir a mi panel</a></div>' : RETURN ? backToShop("verified") : shopSite() || (O.delivery ? "" : '<p class="co-fine" style="margin-top:20px">Ya podés cerrar esta página.</p>')) + "</div>",
       function (root) {
         bindCopy(root);
         const note = $("[data-redirect]", root);

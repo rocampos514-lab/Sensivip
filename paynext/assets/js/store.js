@@ -465,6 +465,25 @@
       return r.data;
     },
     async markNotificationsRead(ids) { await db.rpc("mark_notifications_read", { p_ids: ids || null }); },
+    // Órdenes y cuentas de un comercio, para que administración las vea como las ve su dueño.
+    async adminMerchantActivity(id) {
+      const since = new Date(Date.now() - HISTORY_DAYS * DAY).toISOString();
+      const res = await Promise.all([
+        db.from("merchants").select("trade_name").eq("id", id).single(),
+        db.from("orders").select("*").eq("merchant_id", id).gte("created_at", since).order("created_at", { ascending: false }).limit(2000),
+        db.from("bank_accounts").select("*").eq("merchant_id", id).order("created_at"),
+        db.from("binance_accounts").select("*").eq("merchant_id", id).maybeSingle(),
+        db.from("stores").select("*").eq("merchant_id", id).order("created_at")
+      ]);
+      res.forEach(function (r) { fail(r.error); });
+      const bn = res[3].data;
+      return {
+        tradeName: res[0].data.trade_name,
+        orders: res[1].data.map(mapOrder),
+        channels: { bank: res[2].data.map(function (a) { return { bank: a.bank, number: a.number, currency: a.currency }; }), binance: bn ? { payId: bn.pay_id } : null },
+        stores: res[4].data.map(mapStore)
+      };
+    },
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
     async savePlan(p) {
       const row = { name: p.name, price_pyg: p.price, price_usd: p.priceUsd || null, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };

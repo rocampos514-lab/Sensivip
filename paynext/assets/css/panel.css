@@ -635,3 +635,12 @@ svg { flex: none; }
 .split > div > .sheet + .sheet { margin-top: 20px; }
 .credit-total { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--ink-3); }
 .credit-total strong { font-size: 26px; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Comercio visto desde administración */
+.adm-open { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.adm-open .btn { justify-content: center; }
+.adm-path { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 14px; }
+.adm-path a { color: var(--ink-3); text-decoration: none; }
+.adm-path div { display: flex; gap: 18px; }
+.adm-path div a { padding: 4px 0; border-bottom: 2px solid transparent; font-weight: 500; }
+.adm-path div a[aria-current] { color: var(--blue); border-bottom-color: var(--blue); }
