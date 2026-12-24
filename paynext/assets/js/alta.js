@@ -262,7 +262,7 @@
   views.plan = function () {
     const plans = D.plans.filter(function (p) { return p.active; });
     const sel = D.merchant.planId;
-    view.innerHTML = "<h1>Elegí tu plan</h1><p class=\"lede\">Se cobra por mes. Lo coordinamos con vos al validar tu cuenta, y recién entonces queda activa.</p>" +
+    view.innerHTML = "<h1>Elegí tu plan</h1><p class=\"lede\">Se cobra por mes. Pagás en el último paso y tu comercio queda activo cuando se verifica el pago.</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px">' +
       (plans.length ? '<div class="plan-pick" role="radiogroup" aria-label="Planes">' + plans.map(function (p) {
         return '<label><input type="radio" name="plan" value="' + p.id + '"' + (p.id === sel ? " checked" : "") + '><span><span class="p-name">' + esc(p.name) + '</span><span class="p-sub">' + (p.included ? nf0.format(p.included) + " por transferencia" + (p.includedBinance ? " y " + nf0.format(p.includedBinance) + " por Binance Pay" : "") + " al mes" : "Verificaciones incluidas a convenir") + (p.storageMb ? " · " + (p.storageMb >= 1024 ? nf0.format(p.storageMb / 1024) + " GB" : p.storageMb + " MB") + " de comprobantes" : "") + (p.description ? " · " + esc(p.description) : "") + '</span></span><span class="p-price">Gs. ' + nf0.format(p.price) + "<small>por mes</small></span></label>";
@@ -284,14 +284,15 @@
   views.enviar = function () {
     const m = D.merchant, plan = D.plans.find(function (p) { return p.id === m.planId; }), b = D.channels.bank[0], bn = D.channels.binance;
     const row = function (k, v) { return v ? "<dt>" + k + "</dt><dd>" + v + "</dd>" : ""; };
-    view.innerHTML = "<h1>Revisá y enviá tu solicitud</h1><p class=\"lede\">Nuestro equipo valida tus datos y las conexiones con vos antes de activar los cobros. Te contactamos por teléfono o correo.</p>" +
+    view.innerHTML = (plan ? "<h1>Revisá tus datos</h1><p class=\"lede\">En el paso siguiente pagás el primer mes. Tu comercio queda activo apenas se verifica el pago.</p>"
+      : "<h1>Revisá y enviá tu solicitud</h1><p class=\"lede\">Te contactamos por teléfono o correo para acordar el plan y activar los cobros.</p>") +
       '<form class="alta-form" novalidate data-form><div class="sheet summary"><div class="sheet-body" style="padding:24px"><dl>' +
       row("Comercio", esc(m.tradeName)) + row("RUC / CI", esc(m.ruc)) + row("Contacto", esc(m.phone)) +
       row("Transferencia", m.acceptsTransfer && b ? "Solar Banco · " + esc(b.type) + " ···· " + esc(b.number.slice(-4)) : "") +
       row("Correo de avisos", m.acceptsTransfer ? esc(m.mailbox) : "") +
       row("Binance Pay", m.acceptsBinance && bn ? "Pay ID " + esc(bn.payId) : "") +
       row("Plan", plan ? esc(plan.name) + " · Gs. " + nf0.format(plan.price) + " por mes" : "A coordinar") +
-      "</dl></div></div>" + actions(true, "Enviar solicitud") + "</form>";
+      "</dl></div></div>" + actions(true, plan ? "Continuar al pago" : "Enviar solicitud") + "</form>";
     const form = $("[data-form]", view); bindBack();
     form.addEventListener("submit", function (e) {
       e.preventDefault();

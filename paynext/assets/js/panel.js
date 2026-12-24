@@ -1452,7 +1452,7 @@
     ];
     const ADMIN_TYPES = [
       ["admin_new_merchant", "Nuevo registro", "Cada vez que alguien crea una cuenta en Paynext."],
-      ["admin_activation_request", "Solicitud de activación", "Cuando un comercio carga sus credenciales, elige plan y espera tu validación."],
+      ["admin_activation_request", "Solicitud de activación", "Cuando un comercio carga sus credenciales y elige plan. Se activa solo al pagar."],
       ["admin_plan_paid", "Plan pagado", "Cada vez que un comercio paga o renueva su plan."],
       ["admin_plan_expiry", "Planes vencidos", "Cuando un comercio queda en pausa y cuando pasan 3 días sin renovar."]
     ];
