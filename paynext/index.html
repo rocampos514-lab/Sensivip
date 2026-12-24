@@ -68,6 +68,9 @@
           {"@type": "Question", "name": "¿Qué pasa con los comprobantes de mis clientes?", "acceptedAnswer": {"@type": "Answer", "text": "Se guardan de forma privada para que puedas revisarlos desde la orden y se eliminan a los 30 días."}},
           {"@type": "Question", "name": "¿Cuánto cuesta?", "acceptedAnswer": {"@type": "Answer", "text": "Gs. 30.000, Gs. 85.000 o Gs. 240.000 por mes, con 300, 1.000 o 3.000 verificaciones por cada medio de pago. No hay porcentaje sobre lo que cobras ni comisión por retiro."}},
           {"@type": "Question", "name": "¿Cómo pago y renuevo mi plan?", "acceptedAnswer": {"@type": "Answer", "text": "Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT. El mes se activa cuando el pago queda verificado."}},
+          {"@type": "Question", "name": "¿Puedo tener más de un comercio?", "acceptedAnswer": {"@type": "Answer", "text": "Sí, según el plan: 1 en Inicial, hasta 2 en Personal y hasta 3 en Empresarial. Cada comercio tiene su nombre, su ID y su webhook, y todos cobran con las mismas cuentas y comparten el cupo."}},
+          {"@type": "Question", "name": "¿Qué pasa si se me termina el cupo?", "acceptedAnswer": {"@type": "Answer", "text": "Puedes comprar créditos desde tu panel. Cada crédito es una verificación, se usa cuando se completa el cupo del mes y no vence, mientras tengas un plan activo."}},
+          {"@type": "Question", "name": "¿Puedo cambiar de plan o pedir un reembolso?", "acceptedAnswer": {"@type": "Answer", "text": "Sí. El plan nuevo empieza cuando termina el que ya pagaste. El reembolso se pide desde tu panel y se calcula según lo que hayas usado y las condiciones de reembolso publicadas en los términos."}},
           {"@type": "Question", "name": "¿Necesito una página web para cobrar?", "acceptedAnswer": {"@type": "Answer", "text": "No. Con los enlaces de pago cobras desde redes sociales o mensajería. Si tienes tienda o sistema propio, la API crea las órdenes y los webhooks te avisan el resultado."}},
           {"@type": "Question", "name": "¿Dónde está la documentación de la API?", "acceptedAnswer": {"@type": "Answer", "text": "En la página de documentación: autenticación, órdenes, productos, estados y firma de webhooks."}}
         ]
@@ -357,6 +360,7 @@
           <p>Crea un cobro desde tu backend, muestra el checkout y espera la notificación. Cuando Paynext confirma el pago, tu sitio recibe un evento firmado y puede entregar el pedido sin intervención manual.</p>
           <ul class="dev-list">
             <li><span class="mono">POST /v1/orders</span> crea la orden por un monto, o por <span class="mono">product_id</span>, variante y cantidad.</li>
+            <li><span class="mono">commerce_id</span> indica cuál de tus comercios cobra, con una sola clave para todos.</li>
             <li><span class="mono">GET /v1/products</span> devuelve tu catálogo con precios y disponibilidad.</li>
             <li><span class="mono">order.verified</span>, <span class="mono">order.review</span> y los demás estados llegan a tu URL con firma HMAC.</li>
             <li>Si apruebas a mano un pago en revisión, tu sitio recibe la confirmación igual.</li>
@@ -376,6 +380,7 @@
   -H <span class="c-s">"Authorization: Bearer $PAYNEXT_SECRET_KEY"</span> \
   -H <span class="c-s">"Content-Type: application/json"</span> \
   -d <span class="c-s">'{
+    "commerce_id": "482913",
     "method": "transfer",
     "amount": 289000,
     "reference": "pedido-10482"
@@ -384,6 +389,7 @@
   -H <span class="c-s">"Authorization: Bearer $PAYNEXT_SECRET_KEY"</span> \
   -H <span class="c-s">"Content-Type: application/json"</span> \
   -d <span class="c-s">'{
+    "commerce_id": "482913",
     "method": "transfer",
     "product_id": "100001",
     "variant_id": "482913",
@@ -524,7 +530,10 @@
         <div class="rates-terms">
           <p><strong>Cómo se paga.</strong> Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT.</p>
           <p><strong>Cada plan dura un mes.</strong> Puedes renovar antes y el mes se suma al final. Si vence sin renovar, el comercio queda en pausa hasta que pagues.</p>
-          <p><strong>Cupo mensual.</strong> Se cuenta por cada mes de tu plan y por separado para cada medio. Al agotarlo podés comprar créditos para seguir cobrando.</p>
+          <p><strong>Cupo mensual.</strong> Se cuenta por cada mes de tu plan y por separado para cada medio. Al agotarlo puedes comprar créditos para seguir cobrando.</p>
+          <p><strong>Varios comercios.</strong> Según el plan manejas hasta 3 comercios con las mismas cuentas de cobro. El cupo es de la cuenta y lo comparten.</p>
+          <p><strong>Cambio de plan.</strong> Eliges otro plan cuando quieras y empieza al terminar el período que ya pagaste.</p>
+          <p><strong>Reembolsos.</strong> Puedes pedirlo desde tu panel por el plan o por los créditos sin usar, según las <a href="terminos/#reembolsos">condiciones de reembolso</a>.</p>
         </div>
       </div>
     </section>
@@ -582,6 +591,18 @@
           <details>
             <summary>¿Cómo pago y renuevo mi plan?</summary>
             <p>Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT. El mes se activa cuando el pago queda verificado.</p>
+          </details>
+          <details>
+            <summary>¿Puedo tener más de un comercio?</summary>
+            <p>Sí, según el plan: 1 en Inicial, hasta 2 en Personal y hasta 3 en Empresarial. Cada comercio tiene su nombre, su ID y su webhook, y todos cobran con las mismas cuentas y comparten el cupo.</p>
+          </details>
+          <details>
+            <summary>¿Qué pasa si se me termina el cupo?</summary>
+            <p>Puedes comprar créditos desde tu panel. Cada crédito es una verificación, se usa cuando se completa el cupo del mes y no vence, mientras tengas un plan activo.</p>
+          </details>
+          <details>
+            <summary>¿Puedo cambiar de plan o pedir un reembolso?</summary>
+            <p>Sí. El plan nuevo empieza cuando termina el que ya pagaste. El reembolso se pide desde tu panel y se calcula según lo que hayas usado y las condiciones de reembolso publicadas en los términos.</p>
           </details>
           <details>
             <summary>¿Necesito una página web para cobrar?</summary>
