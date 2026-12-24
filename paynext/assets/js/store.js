@@ -262,6 +262,20 @@
       return r.error || !r.data ? null : { pyg: r.data.price_pyg, usd: r.data.price_usd == null ? null : Number(r.data.price_usd), min: r.data.min_qty };
     },
     async saveCreditPrice(c) { await ok(db.from("credit_settings").update({ price_pyg: c.pyg, price_usd: c.usd, min_qty: c.min }).eq("id", true).select().single()); },
+    async refunds() {
+      const r = await db.from("refunds").select("*").eq("merchant_id", mid()).order("created_at", { ascending: false }).limit(20);
+      return r.error ? null : r.data;
+    },
+    async refundQuote(credits, plan, method) { return ok(db.rpc("refund_quote", { p_credits: credits, p_plan: plan, p_method: method })); },
+    async requestRefund(credits, plan, method, total) {
+      const r = await db.rpc("request_refund", { p_credits: credits, p_plan: plan, p_method: method, p_expected: total });
+      if (!r.error) return r.data;
+      const MSG = { refund_changed: "El monto cambió con tu último consumo. Revisalo y confirmá de nuevo.", refund_empty: "No hay un monto para reembolsar.", refund_method: "Ese medio ya no está disponible en tu cuenta.", refund_unavailable: "Tu cuenta no puede pedir un reembolso en este momento." };
+      const e = new Error(MSG[r.error.message] || "No pudimos registrar el pedido. Intentá de nuevo."); e.userMessage = true; throw e;
+    },
+    async adminRefunds() { return ok(db.from("refunds").select("*").order("created_at", { ascending: false }).limit(200)); },
+    async adminMarkRefund(id) { await ok(db.rpc("refund_mark_paid", { p_id: id })); },
+    async adminUsers() { return ok(db.rpc("admin_users")); },
     async planUsage() { return ok(db.rpc("plan_usage")); },
     async schedulePlan(planId) { await ok(db.rpc("schedule_plan_change", { p_plan: planId })); },
     async planCall(body) {

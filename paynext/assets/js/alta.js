@@ -320,6 +320,15 @@
       paused: ["Tu plan venció", "Tu comercio está en pausa y no recibe cobros. Pagá un mes de plan y vuelve a funcionar apenas se verifique el pago."],
       renew: ["Pagar plan", "Se suma un mes a tu vencimiento. Si elegís otro plan, empieza cuando termine el que ya pagaste."]
     }[mode];
+    // Si la pausa es por un reembolso pedido, se dice eso y en qué quedó.
+    if (mode === "paused" && m0.planExpiresAt) {
+      const list = await api.refunds();
+      const f = (list || []).find(function (x) { return Number(x.plan_amount) > 0 && Math.abs(new Date(x.created_at) - new Date(m0.planExpiresAt)) < 60000; });
+      if (f) {
+        T[0] = f.status === "paid" ? "Te enviamos tu reembolso" : "Recibimos tu pedido de reembolso";
+        T[1] = "Tu plan quedó dado de baja y tu comercio está en pausa. " + (f.status === "paid" ? "El dinero ya salió hacia tu cuenta." : "Te avisamos cuando enviemos el dinero.") + " Para volver a cobrar, pagá un plan.";
+      }
+    }
     view.innerHTML = "<h1>" + T[0] + "</h1><p class=\"lede\">" + T[1] + "</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px"><div class="plan-pick" role="radiogroup" aria-label="Planes">' +
       plans.map(function (p) {

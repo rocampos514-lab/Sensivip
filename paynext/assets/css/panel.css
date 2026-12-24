@@ -644,3 +644,17 @@ svg { flex: none; }
 .adm-path div { display: flex; gap: 18px; }
 .adm-path div a { padding: 4px 0; border-bottom: 2px solid transparent; font-weight: 500; }
 .adm-path div a[aria-current] { color: var(--blue); border-bottom-color: var(--blue); }
+
+/* Reembolsos */
+.refund-plan { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px; }
+.refund-plan small { display: block; color: var(--ink-3); font-size: 13px; }
+.refund-lines { margin-top: 18px; }
+.refund-lines:empty { display: none; }
+.refund-list { list-style: none; margin: 0; padding: 0; }
+.refund-list li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 20px; border-top: 1px solid var(--line-soft); }
+.refund-list li:first-child { border-top: 0; }
+.refund-list small { display: block; color: var(--ink-3); font-size: 13px; }
+.adm-stores li { padding-left: 0; padding-right: 0; }
+.refund-none { margin: 0; font-size: 14px; }
+.split + .sheet { margin-top: 20px; }
+.adm-fee { display: block; font-weight: 400; font-size: 12.5px; color: var(--ink-3); }

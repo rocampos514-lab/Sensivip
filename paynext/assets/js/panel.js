@@ -1732,13 +1732,84 @@
     });
   }
 
+  const refundStatus = function (f) { return f.status === "paid" ? '<span class="status st-ok">Enviado</span>' : '<span class="status st-wait">En proceso</span>'; };
+  const refundDetail = function (f) {
+    const parts = [];
+    if (Number(f.plan_amount) > 0) parts.push("Plan " + esc(f.plan_name));
+    if (f.credits > 0) parts.push(nf0.format(f.credits) + " créditos");
+    return parts.join(" y ");
+  };
+  const refundDest = function (f) {
+    const d = f.destination || {};
+    return f.method === "binance" ? "Binance Pay " + esc(d.pay_id) : "Solar Banco " + esc(d.number);
+  };
+
+  function refundDrawer(hasPlan) {
+    const m = D.merchant;
+    openDrawer("Solicitar reembolso", '<form novalidate data-refund-form><p class="muted plan-intro">Elegí qué querés que te devolvamos. El monto que pidas se descuenta de tu cuenta al confirmar.</p>' +
+      (hasPlan ? '<label class="check refund-plan"><input type="checkbox" name="plan"><span>Mi plan<small>Se da de baja y tus cobros quedan en pausa.</small></span></label>' : "") +
+      '<div class="form-grid">' +
+      (m.credits > 0 ? field({ name: "credits", label: "Créditos a reembolsar", value: hasPlan ? 0 : m.credits, full: true, attrs: ' inputmode="numeric"', hint: "Tenés " + nf0.format(m.credits) + " disponibles." }) : "") +
+      '<div class="field full"><label for="f-rmethod">Dónde querés recibirlo</label><select class="input" id="f-rmethod" name="method" disabled><option>Cargando…</option></select></div></div>' +
+      '<dl class="plan-facts refund-lines" data-lines></dl><p class="credit-total">Te devolvemos<strong data-total>—</strong></p>' +
+      '<p class="plan-fine">Calculado según las <a href="../terminos/#reembolsos" target="_blank" rel="noopener">condiciones de reembolso</a>.</p>' +
+      '<div class="form-actions"><button class="btn btn-primary" type="submit" disabled>Solicitar reembolso</button></div></form>', function (body) {
+      const form = $("[data-refund-form]", body), sel = form.elements.method, btn = $('[type="submit"]', form);
+      const creditsInput = form.elements.credits, planBox = form.elements.plan;
+      let quote = null, seq = 0, timer = null;
+      const wanted = function () {
+        const n = creditsInput ? Number(creditsInput.value || 0) : 0;
+        return { credits: Number.isInteger(n) && n > 0 ? Math.min(n, m.credits) : 0, plan: !!(planBox && planBox.checked) };
+      };
+      const line = function (k, v) { return "<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"; };
+      const load = async function () {
+        const mine = ++seq, w = wanted();
+        btn.disabled = true;
+        let q;
+        try { q = await window.PN_API.refundQuote(w.credits, w.plan, sel.disabled ? null : sel.value); }
+        catch (e) { if (mine === seq) toast("No pudimos calcular el reembolso. Intentá de nuevo.", true); return; }
+        if (mine !== seq) return;
+        quote = q;
+        if (!q.methods.length) { sel.innerHTML = "<option>Sin medios de cobro activos</option>"; $("[data-lines]", form).innerHTML = ""; $("[data-total]", form).textContent = "—"; return; }
+        sel.innerHTML = q.methods.map(function (x) { return '<option value="' + x.id + '"' + (x.id === q.method ? " selected" : "") + ">" + esc(x.label) + "</option>"; }).join("");
+        sel.disabled = false;
+        let lines = "";
+        if (w.plan) {
+          lines += q.plan ? line("Plan " + esc(q.plan.name) + ", usado " + String(q.plan.used_pct).replace(".", ",") + " %" + (q.plan.months_ahead ? " del mes en curso, más " + q.plan.months_ahead + (q.plan.months_ahead === 1 ? " mes sin empezar" : " meses sin empezar") : ""), money(q.plan.amount, q.currency))
+            : line("Plan", "Nada para devolver");
+        }
+        if (w.credits) lines += line(nf0.format(q.credits) + " créditos", money(q.credits_amount, q.currency));
+        $("[data-lines]", form).innerHTML = lines;
+        $("[data-total]", form).textContent = Number(q.total) > 0 ? money(q.total, q.currency) : "—";
+        btn.disabled = !(Number(q.total) > 0);
+      };
+      if (planBox) planBox.addEventListener("change", load);
+      sel.addEventListener("change", load);
+      if (creditsInput) creditsInput.addEventListener("input", function () { btn.disabled = true; clearTimeout(timer); timer = setTimeout(load, 350); });
+      load();
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!quote || btn.disabled) return;
+        const w = wanted(), q = quote, dest = sel.options[sel.selectedIndex].textContent;
+        confirmAction("Confirmar reembolso", "Vas a pedir " + money(q.total, q.currency) + " a " + dest + "." + (w.plan && q.plan ? " Tu plan se da de baja ahora y tu comercio queda en pausa." : ""), "Confirmar", async function () {
+          btn.disabled = true;
+          const r = await attempt(function () { return window.PN_API.requestRefund(w.credits, w.plan, sel.value, q.total); }, "Pedido enviado");
+          if (!r.ok) { load(); return; }
+          if (r.value.plan) { location.reload(); return; }
+          m.credits -= q.credits;
+          closeDrawer(); views.uso();
+        });
+      });
+    });
+  }
+
   views.uso = async function () {
     const m = D.merchant, exempt = D.user.isAdmin || D.platform;
     const pl = exempt ? null : planById(m.planId);
     const head = '<div class="page-head"><div><h1>Uso</h1></div></div>';
     view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">Cargando tu consumo…</p></div></section>';
-    let u, credit = null;
-    try { const r = await Promise.all([window.PN_API.planUsage(), pl ? window.PN_API.creditPrice() : null]); u = r[0]; credit = r[1]; }
+    let u, credit = null, refunds = null;
+    try { const r = await Promise.all([window.PN_API.planUsage(), pl ? window.PN_API.creditPrice() : null, exempt ? null : window.PN_API.refunds()]); u = r[0]; credit = r[1]; refunds = r[2]; }
     catch (e) {
       if (currentName === "uso") view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">No pudimos cargar tu consumo. Actualizá la página en unos minutos.</p></div></section>';
       return;
@@ -1774,6 +1845,12 @@
       '<p class="credit-balance"><strong>' + nf0.format(m.credits) + "</strong> disponibles</p>" +
       '<button class="btn btn-ghost" type="button" data-buy-credits>Comprar créditos</button></div></section>';
 
+    // refunds es null mientras la base no tenga los reembolsos habilitados.
+    const refundBox = !refunds ? "" : '<section class="sheet"><div class="sheet-head"><h2>Reembolsos</h2><button class="btn btn-ghost btn-sm" type="button" data-refund>Solicitar reembolso</button></div>' +
+      (refunds.length ? '<ul class="refund-list">' + refunds.map(function (f) {
+        return "<li><div><strong>" + money(f.amount, f.currency) + "</strong><small>" + refundDetail(f) + " · " + refundDest(f) + " · " + dateLong(f.created_at) + "</small></div>" + refundStatus(f) + "</li>";
+      }).join("") + "</ul>" : '<div class="sheet-body"><p class="muted refund-none">Podés pedir la devolución de tu plan, descontando lo que ya usaste, y de los créditos sin usar.</p></div>') + "</section>";
+
     view.innerHTML = head + '<div class="split">' +
       '<div><section class="sheet"><div class="sheet-head"><h2>Consumo<span class="sub">' + renews + '</span></h2></div><div class="sheet-body">' + gauges + "</div></section>" + creditBox + "</div>" +
       '<section class="sheet plan-sheet"><div class="sheet-head"><h2>Plan ' + esc(pl.name) + '</h2></div><div class="sheet-body">' +
@@ -1788,8 +1865,10 @@
       "</dl>" + change +
       '<div class="plan-actions"><a class="btn btn-primary" href="alta/?renovar=1">Pagar plan</a><button class="btn btn-ghost" type="button" data-change-plan' + (locked ? " disabled" : "") + ">Cambiar plan</button></div>" +
       '<p class="plan-fine">Pagar suma un mes de ' + esc(pay.name) + " después de tu vencimiento.</p>" +
-      "</div></section></div>";
+      "</div></section></div>" + refundBox;
 
+    const ask = $("[data-refund]", view);
+    if (ask) ask.addEventListener("click", function () { refundDrawer(!!(expires && new Date(expires) > new Date())); });
     const apply = async function (planId, msg) {
       const r = await attempt(function () { return window.PN_API.schedulePlan(planId); }, msg, { P0001: "No pudimos cambiar el plan. Actualizá la página e intentá de nuevo." });
       if (r.ok) { m.nextPlanId = planId === m.planId ? null : planId; m.nextPlanFrom = null; views.uso(); }
@@ -2087,6 +2166,116 @@
       }).join("") + "</div></nav>");
   };
 
+  const adminLoading = function (title, lead) {
+    view.innerHTML = '<div class="page-head"><div><h1>' + title + "</h1><p>" + lead + '</p></div></div><section class="sheet" data-adm-box><div class="sheet-body"><p class="muted">Cargando…</p></div></section>';
+    return $("[data-adm-box]", view);
+  };
+  const adminFail = function (box, what) { box.innerHTML = '<div class="sheet-body"><p class="muted">No pudimos cargar ' + what + ". Actualizá la página en unos minutos.</p></div>"; };
+  const usedOf = function (used, limit) { return nf0.format(used || 0) + (limit ? " de " + nf0.format(limit) : ""); };
+
+  views.admUsuarios = async function () {
+    const box = adminLoading("Usuarios", "Cada persona registrada, con sus comercios, su plan y su consumo.");
+    let list;
+    try { list = await window.PN_API.adminUsers(); }
+    catch (e) { if (box.isConnected) adminFail(box, "los usuarios"); return; }
+    if (!box.isConnected) return;
+    const names = function (u) { return u.merchant_id ? [u.trade_name || "Sin nombre"].concat((u.stores || []).map(function (s) { return s.name; })) : []; };
+    const planOf = function (u) { return u.exempt ? null : planById(u.plan_id); };
+    box.innerHTML = '<div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="u-q">Buscar usuario</label><input id="u-q" type="search" placeholder="Nombre, correo o comercio" data-u-q></div></div>' +
+      '<div class="table-scroll"><table class="table stack"><thead><tr><th>Usuario</th><th>Comercios</th><th>Plan</th><th>Uso del mes</th><th>Estado</th></tr></thead><tbody data-u-rows></tbody></table></div>';
+    const draw = function () {
+      const q = $("[data-u-q]", box).value.trim().toLowerCase();
+      const rows = list.filter(function (u) { return !q || [u.name, u.email, u.phone].concat(names(u)).join(" ").toLowerCase().indexOf(q) >= 0; });
+      $("[data-u-rows]", box).innerHTML = rows.length ? rows.map(function (u) {
+        const pl = planOf(u);
+        return '<tr class="is-link" data-open-u="' + u.id + '" tabindex="0"><td data-m="full"><div class="cell-2"><strong>' + esc(u.name || u.email) + "</strong><small>" + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + "</small></div></td>" +
+          '<td data-m="hide">' + (esc(names(u).join(", ")) || "—") + "</td>" +
+          '<td data-m="hide">' + (u.exempt ? "Sin límite" : esc(pl ? pl.name : "—")) + "</td>" +
+          '<td data-m="hide">' + (u.merchant_id ? '<div class="cell-2"><span>Transf. ' + usedOf(u.transfer, pl && pl.included) + "</span><small>Binance " + usedOf(u.binance, pl && pl.includedBinance) + "</small></div>" : "—") + "</td>" +
+          '<td data-m="end">' + (u.merchant_id ? acctState({ accountStatus: u.account_status, planExpiresAt: u.plan_expires_at, exempt: u.exempt }) : "—") + "</td></tr>";
+      }).join("") : '<tr><td colspan="5"><div class="empty"><strong>Sin resultados</strong>Probá con otro nombre o correo.</div></td></tr>';
+    };
+    const kv = function (k, v) { return "<dt>" + k + "</dt><dd>" + (v === "" || v == null ? '<span class="muted">—</span>' : v) + "</dd>"; };
+    const open = function (u) {
+      const pl = planOf(u);
+      const stores = u.merchant_id ? [{ name: u.trade_name || "Sin nombre", commerce_code: u.commerce_code, website: u.website, active: true }].concat(u.stores || []) : [];
+      const paid = u.plan_expires_at && new Date(u.plan_expires_at) > new Date();
+      const act = !u.merchant_id || u.exempt ? "" : u.account_status === "active" ? '<button class="btn btn-ghost btn-sm" type="button" data-u-set="suspended">Suspender</button>' :
+        (u.account_status === "suspended" && paid) ? '<button class="btn btn-primary btn-sm" type="button" data-u-set="active">Reactivar</button>' : "";
+      openDrawer(u.name || u.email,
+        (u.merchant_id ? '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctState({ accountStatus: u.account_status, planExpiresAt: u.plan_expires_at, exempt: u.exempt }) + act + "</div></div>" +
+          '<div class="drawer-section adm-open"><button class="btn btn-ghost btn-sm" type="button" data-m-view="movimientos">Ver movimientos</button><button class="btn btn-ghost btn-sm" type="button" data-m-view="ordenes">Órdenes</button></div>' : "") +
+        '<div class="drawer-section"><h3>Datos</h3><dl class="kv">' + kv("Correo", '<a href="mailto:' + esc(u.email) + '">' + esc(u.email) + "</a>") + kv("Teléfono", esc(u.phone)) + kv("RUC / CI", esc(u.ruc)) + kv("Ciudad", esc(u.city)) + kv("Registro", dateLong(u.created_at)) + "</dl></div>" +
+        (u.merchant_id ? '<div class="drawer-section"><h3>Comercios (' + stores.length + ")</h3><ul class=\"refund-list adm-stores\">" + stores.map(function (s) {
+          return "<li><div><strong>" + esc(s.name) + "</strong><small>ID " + esc(s.commerce_code || "—") + (s.website ? " · " + esc(s.website) : "") + "</small></div>" + (s.active === false ? '<span class="status st-off">Pausado</span>' : "") + "</li>";
+        }).join("") + "</ul></div>" +
+        '<div class="drawer-section"><h3>Uso del plan</h3><dl class="kv">' + kv("Plan", u.exempt ? "Sin límite" : esc(pl ? pl.name : "")) +
+          (u.plan_expires_at && !u.exempt ? kv("Vence", whenLong(u.plan_expires_at)) : "") +
+          kv("Transferencias", usedOf(u.transfer, pl && pl.included)) + kv("Binance Pay", usedOf(u.binance, pl && pl.includedBinance)) +
+          (pl ? kv("Comercios", usedOf(stores.length, pl.maxStores)) : "") +
+          kv("Comprobantes", bytes(u.storage_bytes) + (pl && pl.storageMb ? " de " + bytes(pl.storageMb * 1048576) : "")) +
+          kv("Créditos", nf0.format(u.credits || 0)) + kv("Cupo hasta", dayMonth(u.period_to)) + "</dl></div>" : '<div class="drawer-section"><p class="muted">Todavía no creó un comercio.</p></div>'),
+        function (body) {
+          $$("[data-m-view]", body).forEach(function (b) {
+            b.addEventListener("click", function () { closeDrawer(); location.hash = "#/admin-comercio?id=" + encodeURIComponent(u.merchant_id) + "&ver=" + b.dataset.mView; });
+          });
+          $$("[data-u-set]", body).forEach(function (b) {
+            b.addEventListener("click", function () {
+              const to = b.dataset.uSet;
+              const go = async function () {
+                const r = await attempt(function () { return window.PN_API.adminSetStatus(u.merchant_id, to); }, to === "suspended" ? "Cuenta suspendida" : "Cuenta reactivada");
+                if (r.ok) { u.account_status = to; closeDrawer(); draw(); }
+              };
+              if (to === "suspended") confirmAction("Suspender cuenta", (u.name || u.email) + " no podrá ingresar al panel ni recibir cobros hasta que la reactives.", "Suspender", go); else go();
+            });
+          });
+        });
+    };
+    const pick = function (e) {
+      const tr = e.target.closest("tr[data-open-u]");
+      if (tr) open(list.find(function (u) { return u.id === tr.dataset.openU; }));
+    };
+    $("[data-u-rows]", box).addEventListener("click", pick);
+    $("[data-u-rows]", box).addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e); } });
+    $("[data-u-q]", box).addEventListener("input", draw);
+    draw();
+  };
+
+  views.admReembolsos = async function () {
+    const box = adminLoading("Reembolsos", "Enviá el dinero y después aprobá el pedido: el usuario recibe el aviso.");
+    let list, users;
+    try { const r = await Promise.all([window.PN_API.adminRefunds(), window.PN_API.adminUsers()]); list = r[0]; users = r[1]; }
+    catch (e) { if (box.isConnected) adminFail(box, "los reembolsos"); return; }
+    if (!box.isConnected) return;
+    const owner = function (f) { return users.find(function (u) { return u.merchant_id === f.merchant_id; }) || {}; };
+    const dest = function (f) {
+      const d = f.destination || {};
+      return f.method === "binance" ? "<span>Binance Pay " + esc(d.pay_id) + "</span><small>" + esc(d.nickname || "") + "</small>"
+        : "<span>Solar Banco " + esc(d.number) + "</span><small>" + esc(d.holder) + (d.document ? " · CI " + esc(d.document) : "") + "</small>";
+    };
+    const draw = function () {
+      list.sort(function (a, b) { return (a.status === "paid") - (b.status === "paid") || new Date(b.created_at) - new Date(a.created_at); });
+      box.innerHTML = list.length ? '<div class="table-scroll"><table class="table stack"><thead><tr><th>Usuario</th><th>Pedido</th><th>Enviar a</th><th class="r">Monto</th><th class="r">Estado</th></tr></thead><tbody>' + list.map(function (f) {
+        const u = owner(f);
+        return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(u.name || u.trade_name || "—") + "</strong><small>" + esc(u.trade_name || "") + (u.email ? " · " + esc(u.email) : "") + "</small></div></td>" +
+          '<td data-m="full"><div class="cell-2"><span>N.º ' + f.number + " · " + refundDetail(f) + "</span><small>" + whenShort(f.created_at) + "</small></div></td>" +
+          '<td data-m="full"><div class="cell-2">' + dest(f) + "</div></td>" +
+          '<td class="amount" data-m="end">' + moneyHTML(f.amount, f.currency) + (Number(f.fee) > 0 ? '<small class="adm-fee">Tu gestión ' + money(f.fee, f.currency) + "</small>" : "") + "</td>" +
+          '<td class="r" data-m="end">' + (f.status === "paid" ? refundStatus(f) : '<button class="btn btn-primary btn-xs" type="button" data-pay-refund="' + f.id + '">Aprobar</button>') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : '<div class="sheet-body"><p class="muted">No hay pedidos de reembolso.</p></div>';
+      $$("[data-pay-refund]", box).forEach(function (b) {
+        b.addEventListener("click", function () {
+          const f = list.find(function (x) { return x.id === b.dataset.payRefund; });
+          confirmAction("Aprobar reembolso", "Confirmá solo si ya enviaste " + money(f.amount, f.currency) + ". El usuario recibe el aviso de que el dinero salió.", "Ya lo envié", async function () {
+            const r = await attempt(function () { return window.PN_API.adminMarkRefund(f.id); }, "Reembolso aprobado");
+            if (r.ok) { f.status = "paid"; draw(); }
+          });
+        });
+      });
+    };
+    draw();
+  };
+
   views.admEntidades = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Entidades de origen</h1><p>Bancos y billeteras que ve el comprador. Se aprueba solo si la entidad elegida coincide con la del aviso de Solar Banco.</p></div>' +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new>' + ICON.plus + "Nueva entidad</button></div></div>" +
@@ -2225,12 +2414,12 @@
   };
 
   /* ================= Enrutado ================= */
-  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admComercio: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
+  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admComercio: "Comercios", admUsuarios: "Usuarios", admReembolsos: "Reembolsos", admEntidades: "Entidades de origen", admPlanes: "Planes" };
   let currentName = null;
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");
     const parts = hash.split("?");
-    const ADMIN_ROUTES = { "admin-comercios": "admComercios", "admin-comercio": "admComercio", "admin-entidades": "admEntidades", "admin-planes": "admPlanes" };
+    const ADMIN_ROUTES = { "admin-comercios": "admComercios", "admin-comercio": "admComercio", "admin-usuarios": "admUsuarios", "admin-reembolsos": "admReembolsos", "admin-entidades": "admEntidades", "admin-planes": "admPlanes" };
     const asked = ADMIN_ROUTES[parts[0]] || parts[0];
     const name = views[asked] && (!/^adm/.test(asked) || D.user.isAdmin) ? asked : "dashboard";
     const params = new URLSearchParams(parts[1] || "");
@@ -2282,6 +2471,8 @@
     nav.insertAdjacentHTML("beforeend", '<p class="side-group" id="g-adm">Administración</p><ul aria-labelledby="g-adm">' +
       '<li><a href="#/admin-comercios" data-route="admComercios">' + ico("M3 8l1.5-4h11L17 8M3 8v9h14V8M3 8h14M8 17v-5h4v5") + 'Comercios<span class="nav-count" data-review-count></span></a></li>' +
       '<li><a href="#/admin-entidades" data-route="admEntidades">' + ico("M2.5 8L10 3.5 17.5 8M4 8v7M8 8v7M12 8v7M16 8v7M2.5 17h15") + 'Entidades</a></li>' +
+      '<li><a href="#/admin-usuarios" data-route="admUsuarios">' + ico("M7 9a3 3 0 100-6 3 3 0 000 6zM2 17a5 5 0 0110 0M13.5 9a2.5 2.5 0 100-5M14 12.5a4.500 4.500 0 014 4.500") + "Usuarios</a></li>" +
+      '<li><a href="#/admin-reembolsos" data-route="admReembolsos">' + ico("M4 8h9a4 4 0 010 8H8M4 8l3-3M4 8l3 3") + "Reembolsos</a></li>" +
       '<li><a href="#/admin-planes" data-route="admPlanes">' + ico("M4 4h12v12H4zM4 8h12M8 8v8") + "Planes</a></li></ul>");
     window.PN_API.adminMerchants().then(function (rows) { const n = rows.filter(function (m) { return m.accountStatus === "pending_review"; }).length; $("[data-review-count]").textContent = n || ""; }, function () {});
   }
@@ -2291,7 +2482,7 @@
   (function bell() {
     const root = $("[data-bell]"), btn = $("[data-bell-btn]"), pop = $("[data-bell-pop]"), dot = $("[data-bell-n]");
     let list = [], open = false;
-    const ROUTE = { payment_verified: "#/ordenes", payment_review: "#/ordenes", payment_rejected: "#/ordenes", plan_status: "#/cuenta", account_approved: "#/dashboard", admin_new_merchant: "#/admComercios", admin_activation_request: "#/admComercios", admin_plan_paid: "#/admComercios", admin_plan_expiry: "#/admComercios" };
+    const ROUTE = { payment_verified: "#/ordenes", payment_review: "#/ordenes", payment_rejected: "#/ordenes", plan_status: "#/uso", refund_status: "#/uso", admin_refund: "#/admin-reembolsos", account_approved: "#/dashboard", admin_new_merchant: "#/admComercios", admin_activation_request: "#/admComercios", admin_plan_paid: "#/admComercios", admin_plan_expiry: "#/admComercios" };
     const ago = function (iso) {
       const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
       if (m < 1) return "ahora";
