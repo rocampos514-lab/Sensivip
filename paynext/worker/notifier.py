@@ -5,6 +5,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
+import uuid
 
 log = logging.getLogger("paynext.notifier")
 
@@ -30,12 +31,38 @@ def send_message(token: str, chat_id: str, text: str, timeout: int = 15) -> None
         raise TelegramError(str(e.reason)[:180]) from None
 
 
-def flush(store, token: str, sender=send_message) -> int:
+def send_photo(token: str, chat_id: str, image: bytes, caption: str, timeout: int = 30) -> None:
+    boundary = uuid.uuid4().hex
+    body = b""
+    for name, value in (("chat_id", chat_id), ("caption", caption[:1024])):
+        body += f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="comprobante.jpg"\r\n'
+             "Content-Type: image/jpeg\r\n\r\n").encode() + image + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", method="POST", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        urllib.request.urlopen(req, timeout=timeout).read()
+    except urllib.error.HTTPError as e:
+        try:
+            desc = json.loads(e.read()).get("description", "")
+        except Exception:
+            desc = ""
+        raise TelegramError(f"{e.code} {desc}"[:180]) from None
+    except urllib.error.URLError as e:
+        raise TelegramError(str(e.reason)[:180]) from None
+
+
+def flush(store, token: str, sender=send_message, photo_sender=send_photo) -> int:
     """Envía los avisos pendientes. Devuelve cuántos salieron."""
     sent = 0
     for n in store.pending_notifications():
         try:
-            sender(token, n["chat_id"], n["body"])
+            # Si la imagen ya no está disponible, el aviso sale igual como texto.
+            image = store.download_receipt(n["photo_path"]) if n.get("photo_path") else None
+            if image:
+                photo_sender(token, n["chat_id"], image, n["body"])
+            else:
+                sender(token, n["chat_id"], n["body"])
             store.notification_done(n["id"], True)
             sent += 1
         except TelegramError as e:

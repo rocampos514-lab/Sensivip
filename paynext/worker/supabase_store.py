@@ -94,6 +94,16 @@ class Store:
             self._call("POST", "/rpc/engine_receipts_cleared", {"p_ids": cleared})
         return len(cleared)
 
+    def download_receipt(self, path: str) -> Optional[bytes]:
+        req = urllib.request.Request(
+            self.base.replace("/rest/v1", "") + "/storage/v1/object/receipts/" + urllib.parse.quote(path, safe="/"),
+            headers={"apikey": self.key, "Authorization": "Bearer " + self.key})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.read()
+        except (urllib.error.URLError, TimeoutError):
+            return None
+
     def expire_orders(self) -> int:
         return self._call("POST", "/rpc/engine_expire_orders", {}) or 0
 
