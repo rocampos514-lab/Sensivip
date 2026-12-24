@@ -292,3 +292,6 @@
 .co-qty button { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-size: 18px; cursor: pointer; }
 .co-qty button:disabled { opacity: .4; cursor: default; }
 .co-qty output { min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* El título recibe el foco al cambiar de paso, para lectores de pantalla: no lleva marco. */
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1"]:focus { outline: none; }
