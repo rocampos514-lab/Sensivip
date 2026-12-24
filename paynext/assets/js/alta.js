@@ -327,9 +327,12 @@
     const drawMethods = function () {
       const p = price();
       const opts = methods.filter(function (m) { return m === "transfer" || (p && p.priceUsd); });
-      box.innerHTML = opts.length ? opts.map(function (m, i) {
+      // La lista se redibuja al cambiar de plan (cambian los precios): se respeta el medio ya elegido.
+      const chosen = (form.querySelector('input[name="method"]:checked') || {}).value;
+      const keep = opts.indexOf(chosen) >= 0 ? chosen : opts[0];
+      box.innerHTML = opts.length ? opts.map(function (m) {
         const t = m === "transfer";
-        return '<label><input type="radio" name="method" value="' + m + '"' + (i === 0 ? " checked" : "") + '><span><span class="p-name">' + (t ? "Transferencia bancaria" : "Binance Pay") + '</span><span class="p-sub">' + (t ? "Desde cualquier banco de Paraguay, en guaraníes" : "En USDT") + '</span></span><span class="p-price">' + (t ? "Gs. " + nf0.format(p ? p.price : 0) : "US$ " + (p ? p.priceUsd : 0).toFixed(2).replace(".", ",")) + "</span></label>";
+        return '<label><input type="radio" name="method" value="' + m + '"' + (m === keep ? " checked" : "") + '><span><span class="p-name">' + (t ? "Transferencia bancaria" : "Binance Pay") + '</span><span class="p-sub">' + (t ? "Desde cualquier banco de Paraguay, en guaraníes" : "En USDT") + '</span></span><span class="p-price">' + (t ? "Gs. " + nf0.format(p ? p.price : 0) : "US$ " + (p ? p.priceUsd : 0).toFixed(2).replace(".", ",")) + "</span></label>";
       }).join("") : '<p class="muted" style="margin:0">Todavía no hay un medio de pago disponible para este plan.</p>';
       btn.disabled = !opts.length || !p;
     };
