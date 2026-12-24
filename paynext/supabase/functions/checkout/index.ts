@@ -135,7 +135,8 @@ async function view(token: string) {
   const { data, error } = await db.rpc("engine_order_view", { p_token: token });
   if (error || !data) throw new Fail("order_not_found", 404);
   const { data: po } = await db.from("orders").select("*").eq("public_token", token).maybeSingle();
-  data.plan = !!po?.plan_id;
+  data.credits = po?.credit_qty ?? null;
+  data.plan = !!po?.plan_id || !!po?.credit_qty;
   data.origin = po?.origin ?? "link";
   data.return_url = po?.origin === "api" ? po.return_url : null;
   data.order_id = po ? "ord_" + po.number : null;
@@ -299,6 +300,32 @@ async function handle(body: Record<string, unknown>, req: Request) {
       });
       if (error) throw new Fail("order_failed");
       await db.from("orders").update({ plan_id: pl.id, payer_merchant_id: m.id }).eq("id", data.id);
+      return { token: data.token };
+    }
+    case "credits_open": {
+      const { m, email } = await callerMerchant(req);
+      if (m.account_status !== "active") throw new Fail("account_not_ready", 403);
+      const method = body.method;
+      if (method !== "transfer" && method !== "binance") throw new Fail("method_unavailable");
+      const { p, methods } = await loadPlatform();
+      if (!methods.includes(method)) throw new Fail("method_unavailable");
+      const { data: cs } = await db.from("credit_settings").select("price_pyg, price_usd, min_qty").maybeSingle();
+      if (!cs) throw new Fail("plans_unavailable", 503);
+      const qty = Number(body.qty);
+      if (!Number.isInteger(qty) || qty < cs.min_qty || qty > 100_000) throw new Fail("invalid_quantity");
+      const cur = method === "binance" ? "USD" : "PYG";
+      const amount = method === "binance" ? Math.round(qty * Number(cs.price_usd ?? 0) * 100) / 100 : qty * cs.price_pyg;
+      if (!(amount > 0)) throw new Fail("method_unavailable");
+      const { data: open } = await db.from("orders").select("public_token").eq("payer_merchant_id", m.id).eq("credit_qty", qty)
+        .eq("method", method).eq("amount", amount).eq("status", "pending").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (open) return { token: open.public_token };
+      const { data, error } = await db.rpc("engine_create_order", {
+        p_merchant: p.id, p_method: method, p_amount: amount, p_currency: cur,
+        p_product_name: `Créditos · ${qty} verificaciones`, p_customer_email: email, p_customer_name: m.trade_name ?? "",
+      });
+      if (error) throw new Fail("order_failed");
+      const upd = await db.from("orders").update({ credit_qty: qty, payer_merchant_id: m.id }).eq("id", data.id);
+      if (upd.error) throw new Fail("order_failed");
       return { token: data.token };
     }
     case "receipt": {

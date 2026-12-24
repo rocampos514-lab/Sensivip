@@ -1692,13 +1692,44 @@
       (note ? '<p class="gauge-note">' + note + "</p>" : "") + "</li>";
   }
 
+  function creditDrawer(c) {
+    openDrawer("Comprar créditos", '<form novalidate data-credit-form><div class="form-grid">' +
+      field({ name: "qty", label: "Cantidad de verificaciones", value: c.min, rules: "required integer", full: true, attrs: ' inputmode="numeric"', hint: "Desde " + nf0.format(c.min) + ". " + money(c.pyg, "PYG") + " cada una." }) +
+      '<div class="field full"><label for="f-method">Medio de pago</label><select class="input" id="f-method" name="method" disabled><option>Cargando…</option></select></div></div>' +
+      '<p class="credit-total">Total<strong data-total></strong></p><div class="form-actions"><button class="btn btn-primary" type="submit" disabled>Continuar al pago</button></div></form>', function (body) {
+      const form = $("[data-credit-form]", body), qty = form.elements.qty, sel = form.elements.method, btn = $('[type="submit"]', form);
+      const count = function () { const n = Number(qty.value); return Number.isInteger(n) && n >= c.min && n <= 100000 ? n : 0; };
+      const total = function () {
+        const n = count();
+        $("[data-total]", form).textContent = !n ? "—" : sel.value === "binance" ? money(Math.round(n * c.usd * 100) / 100, "USD") : money(n * c.pyg, "PYG");
+      };
+      form.addEventListener("input", total);
+      sel.addEventListener("change", total);
+      total();
+      window.PN_API.planCall({ action: "plan_options" }).then(function (r) {
+        const list = r.methods.filter(function (x) { return x === "transfer" || c.usd; });
+        if (!list.length) { sel.innerHTML = "<option>Sin medios disponibles</option>"; return; }
+        sel.innerHTML = list.map(function (x) { return '<option value="' + x + '">' + (x === "transfer" ? "Transferencia bancaria" : "Binance Pay") + "</option>"; }).join("");
+        sel.disabled = false; btn.disabled = false; total();
+      }).catch(function (e) { toast(e.message, true); });
+      bindForm(form, async function () {
+        if (!count()) { toast("Ingresá una cantidad desde " + nf0.format(c.min) + ".", true); return; }
+        await submitting(form, async function () {
+          const r = await window.PN_API.planCall({ action: "credits_open", qty: count(), method: sel.value });
+          location.href = "checkout/?t=" + r.token;
+          await new Promise(function () { /* la página cambia */ });
+        });
+      });
+    });
+  }
+
   views.uso = async function () {
     const m = D.merchant, exempt = D.user.isAdmin || D.platform;
     const pl = exempt ? null : planById(m.planId);
     const head = '<div class="page-head"><div><h1>Uso</h1></div></div>';
     view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">Cargando tu consumo…</p></div></section>';
-    let u;
-    try { u = await window.PN_API.planUsage(); }
+    let u, credit = null;
+    try { const r = await Promise.all([window.PN_API.planUsage(), pl ? window.PN_API.creditPrice() : null]); u = r[0]; credit = r[1]; }
     catch (e) {
       if (currentName === "uso") view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">No pudimos cargar tu consumo. Actualizá la página en unos minutos.</p></div></section>';
       return;
@@ -1709,10 +1740,10 @@
     const locked = !!(m.nextPlanFrom && new Date(m.nextPlanFrom) > new Date());
     const next = pl && m.nextPlanId ? planById(m.nextPlanId) : null;
     const stores = 1 + ((D.stores || []).length), maxStores = pl ? pl.maxStores : 0;
-    const full = function (used, lim, what) { return lim != null && pl && used >= lim ? "Los nuevos cobros " + what + " se rechazan hasta el " + dayMonth(u.period_to) + "." : ""; };
+    const full = function (used, lim, what) { return lim == null || !pl || used < lim ? "" : m.credits > 0 ? "Los cobros " + what + " siguen con tus créditos." : "Los nuevos cobros " + what + " se rechazan hasta el " + dayMonth(u.period_to) + (credit ? " o hasta que compres créditos." : "."); };
     const gauges = '<ul class="gauges">' +
-      gauge("Verificaciones por transferencia", u.transfer, pl && pl.included, nf0.format(u.transfer), pl && nf0.format(pl.included), full(u.transfer, pl && pl.included, "por transferencia")) +
-      gauge("Verificaciones de Binance Pay", u.binance, pl && pl.includedBinance, nf0.format(u.binance), pl && nf0.format(pl.includedBinance), full(u.binance, pl && pl.includedBinance, "con Binance Pay")) +
+      gauge("Verificaciones por transferencia", u.transfer, pl && pl.included, nf0.format(u.transfer), pl && nf0.format(pl.included), full(u.transfer, pl && pl.included, "por transferencia"), m.credits > 0) +
+      gauge("Verificaciones de Binance Pay", u.binance, pl && pl.includedBinance, nf0.format(u.binance), pl && nf0.format(pl.includedBinance), full(u.binance, pl && pl.includedBinance, "con Binance Pay"), m.credits > 0) +
       gauge("Comercios", stores, maxStores, nf0.format(stores), nf0.format(maxStores), "", true) +
       gauge("Comprobantes guardados", u.storage_bytes, pl && pl.storageMb ? pl.storageMb * 1048576 : 0, bytes(u.storage_bytes), pl && bytes((pl.storageMb || 0) * 1048576), "") +
       "</ul>";
@@ -1730,8 +1761,12 @@
       "</p></div>" + (locked ? "" : '<button class="btn btn-text" type="button" data-cancel-change>Cancelar cambio</button>') + "</div>";
     const pay = next || pl;
 
+    const creditBox = !credit ? "" : '<section class="sheet"><div class="credit-band"><div><h2>Créditos</h2><p>Se usan cuando se completa el cupo del mes. No vencen.</p></div>' +
+      '<p class="credit-balance"><strong>' + nf0.format(m.credits) + "</strong> disponibles</p>" +
+      '<button class="btn btn-ghost" type="button" data-buy-credits>Comprar créditos</button></div></section>';
+
     view.innerHTML = head + '<div class="split">' +
-      '<section class="sheet"><div class="sheet-head"><h2>Consumo<span class="sub">' + renews + '</span></h2></div><div class="sheet-body">' + gauges + "</div></section>" +
+      '<div><section class="sheet"><div class="sheet-head"><h2>Consumo<span class="sub">' + renews + '</span></h2></div><div class="sheet-body">' + gauges + "</div></section>" + creditBox + "</div>" +
       '<section class="sheet plan-sheet"><div class="sheet-head"><h2>Plan ' + esc(pl.name) + '</h2></div><div class="sheet-body">' +
       '<p class="plan-price">' + moneyHTML(pl.price, "PYG") + "<span>al mes</span></p>" +
       '<dl class="plan-facts">' +
@@ -1751,6 +1786,8 @@
       if (r.ok) { m.nextPlanId = planId === m.planId ? null : planId; m.nextPlanFrom = null; views.uso(); }
       return r.ok;
     };
+    const buy = $("[data-buy-credits]", view);
+    if (buy) buy.addEventListener("click", function () { creditDrawer(credit); });
     const cancel = $("[data-cancel-change]", view);
     if (cancel) cancel.addEventListener("click", function () { apply(m.planId, "Seguís con el plan " + pl.name); });
     $("[data-change-plan]", view).addEventListener("click", function () {
@@ -2136,6 +2173,18 @@
     };
     $("[data-new]").addEventListener("click", function () { form(null); });
     draw();
+    window.PN_API.creditPrice().then(function (c) {
+      if (!c || currentName !== "admPlanes") return;
+      view.insertAdjacentHTML("beforeend", '<section class="sheet"><div class="sheet-head"><h2>Créditos<span class="sub">Precio por verificación suelta</span></h2></div><form novalidate data-price-form><div class="sheet-body"><div class="form-grid">' +
+        field({ name: "pyg", label: "Precio por crédito", value: c.pyg, rules: "required integer", addon: "Gs.", attrs: ' inputmode="numeric"' }) +
+        field({ name: "usd", label: "Precio en dólares (Binance Pay)", value: c.usd == null ? "" : String(c.usd).replace(".", ","), rules: "positive", addon: "US$", attrs: ' inputmode="decimal"' }) +
+        field({ name: "min", label: "Compra mínima", value: c.min, rules: "required integer", attrs: ' inputmode="numeric"' }) +
+        '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>');
+      const f = $("[data-price-form]", view);
+      bindForm(f, async function (fd) {
+        await submitting(f, function () { return window.PN_API.saveCreditPrice({ pyg: Number(fd.get("pyg")), usd: fd.get("usd") ? Number(String(fd.get("usd")).replace(",", ".")) : null, min: Number(fd.get("min")) }); }, "Precio actualizado");
+      });
+    });
   };
 
   /* ================= Enrutado ================= */

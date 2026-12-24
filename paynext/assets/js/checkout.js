@@ -5,7 +5,8 @@
   const CFG = window.PN_CONFIG;
   const params = new URLSearchParams(location.search);
   const MSLUG = params.get("m"), LSLUG = params.get("l"), TOKEN_Q = params.get("t");
-  let PLAN = false; // pago del plan de un comercio dentro de Paynext
+  let PLAN = false; // pago del plan o de créditos de un comercio dentro de Paynext
+  let CREDITS = 0;
   let RETURN = null; // órdenes creadas por API: URL a la que vuelve el comprador
   function returnUrl(status) {
     if (!RETURN || !O) return null;
@@ -620,7 +621,7 @@
       state.email ? ["Comprobante a", esc(state.email)] : null
     ].filter(Boolean);
     render("done",
-      '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + (PLAN ? "Tu plan ya está activo. Podés volver al panel." : esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.") + "</p>" +
+      '<div class="co-done"><div class="co-check">' + ICON.check + "</div><h1>Pago verificado</h1><p class=\"lede\">" + (CREDITS ? "Los créditos ya están en tu cuenta." : PLAN ? "Tu plan ya está activo. Podés volver al panel." : esc($("[data-merchant-name]").textContent) + " ya recibió la confirmación de tu pago.") + "</p>" +
       deliveryBlock() +
       '<article class="co-ticket" aria-label="Resumen del pago"><div class="co-ticket-top"><small>Monto pagado</small><div class="amt">' + moneyHTML(total, O.currency) + '</div><span class="status st-ok" style="margin-top:6px">Verificado</span></div>' +
       "<dl>" + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>" +
@@ -685,7 +686,7 @@
     if (!/^[a-f0-9]{32,80}$/.test(TOKEN_Q)) { fatal(MSG.order_not_found); return; }
     api({ action: "view", token: TOKEN_Q }).then(function (r) {
       const o = r.order;
-      ICONS = o.icons || {}; PLAN = !!o.plan; METHOD = o.method === "binance" ? "binance" : "transfer"; METHODS = [METHOD]; CHOICE = false;
+      ICONS = o.icons || {}; PLAN = !!o.plan; CREDITS = o.credits || 0; METHOD = o.method === "binance" ? "binance" : "transfer"; METHODS = [METHOD]; CHOICE = false;
       LINK = { title: o.product_name, currency: o.currency };
       setMerchant(o.merchant); orderToken = TOKEN_Q; setOrder(o);
       if (o.status === "pending") { if (METHOD === "binance") steps.binance(); else steps.bank(); } else route();

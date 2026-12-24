@@ -625,3 +625,13 @@ svg { flex: none; }
 .plan-option strong, .plan-option em, .plan-option small { display: block; }
 .plan-option em { font-style: normal; font-size: 14px; }
 .plan-option small { margin-top: 4px; font-size: 13px; color: var(--ink-3); }
+
+.credit-band { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; padding: 20px; }
+.credit-band > div { flex: 1 1 220px; }
+.credit-band h2 { margin: 0; font-size: 16px; }
+.credit-band p { margin: 2px 0 0; font-size: 13px; color: var(--ink-3); }
+.credit-band .credit-balance { margin: 0; font-size: 14px; }
+.credit-balance strong { font-size: 26px; font-weight: 600; color: var(--ink); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.split > div > .sheet + .sheet { margin-top: 20px; }
+.credit-total { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line-soft); color: var(--ink-3); }
+.credit-total strong { font-size: 26px; color: var(--ink); font-variant-numeric: tabular-nums; }

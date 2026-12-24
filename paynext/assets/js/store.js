@@ -61,7 +61,7 @@
       tradeName: m.trade_name, legalName: m.legal_name, ruc: m.ruc, category: m.category, city: m.city, address: m.address,
       email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
       createdAt: m.created_at,
-      accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id, nextPlanId: m.next_plan_id || null, nextPlanFrom: m.next_plan_from || null,
+      accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id, credits: m.credits || 0, nextPlanId: m.next_plan_id || null, nextPlanFrom: m.next_plan_from || null,
       // Solo existe cuando la base ya permite configurar todos los comercios igual.
       primaryActive: m.primary_active,
       acceptsTransfer: m.accepts_transfer, acceptsBinance: m.accepts_binance, mailbox: m.mailbox_address || "",
@@ -256,6 +256,12 @@
       return { hint: r.data.hint, status: r.data.status, detail: r.data.detail || "" };
     },
     /* Pago del plan: la función verifica la sesión y crea la orden contra el comercio de la plataforma */
+    // Devuelve null mientras la cuenta no tenga créditos habilitados en la base.
+    async creditPrice() {
+      const r = await db.from("credit_settings").select("price_pyg, price_usd, min_qty").maybeSingle();
+      return r.error || !r.data ? null : { pyg: r.data.price_pyg, usd: r.data.price_usd == null ? null : Number(r.data.price_usd), min: r.data.min_qty };
+    },
+    async saveCreditPrice(c) { await ok(db.from("credit_settings").update({ price_pyg: c.pyg, price_usd: c.usd, min_qty: c.min }).eq("id", true).select().single()); },
     async planUsage() { return ok(db.rpc("plan_usage")); },
     async schedulePlan(planId) { await ok(db.rpc("schedule_plan_change", { p_plan: planId })); },
     async planCall(body) {
@@ -271,7 +277,7 @@
       } catch (x) { throw new Error("No pudimos conectarnos. Revisá tu conexión e intentá de nuevo."); }
       const j = await r.json().catch(function () { return {}; });
       if (!r.ok) {
-        const MSG = { plans_unavailable: "El pago de planes no está disponible en este momento. Escribinos y lo resolvemos.", method_unavailable: "Ese medio de pago no está disponible para este plan.", plan_not_found: "Ese plan ya no está disponible.", account_not_ready: "Terminá de cargar los datos de tu cuenta antes de pagar.", plan_change_locked: "Ya pagaste el cambio de plan. Los próximos meses se pagan con el plan nuevo." };
+        const MSG = { plans_unavailable: "El pago de planes no está disponible en este momento. Escribinos y lo resolvemos.", method_unavailable: "Ese medio de pago no está disponible para este plan.", plan_not_found: "Ese plan ya no está disponible.", account_not_ready: "Terminá de cargar los datos de tu cuenta antes de pagar.", invalid_quantity: "Revisá la cantidad de créditos.", plan_change_locked: "Ya pagaste el cambio de plan. Los próximos meses se pagan con el plan nuevo." };
         const e = new Error(MSG[j.error] || "No pudimos preparar el pago. Intentá de nuevo."); e.userMessage = true; throw e;
       }
       return j;
