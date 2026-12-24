@@ -1,9 +1,11 @@
 // API pública para tiendas online. Autenticación con la clave secreta del comercio (Authorization: Bearer pn_sec_…).
-// Base: https://<proyecto>.supabase.co/functions/v1/api/v1   (luego api.paynext.com.py/v1)
+// Base pública: https://paynext.com.py/api/v1   (netlify/edge-functions/paynext-api.js reenvía a esta función)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const CHECKOUT = Deno.env.get("CHECKOUT_BASE") ?? "https://paynext.com.py/panel/checkout/";
+// Huella SHA-256 del API_PROXY_SECRET que tiene Netlify. La clave en sí no está en el código.
+const PROXY_HASH = "6299f51f3b2945cf2e9b3b1da6882de5cf86c24761be7af836469ab3fa1ec431";
 
 class ApiError extends Error {
   constructor(public status: number, public type: string, message: string, public param?: string) { super(message); }
@@ -39,13 +41,21 @@ function canonicalIp(ip: string): string {
   try { return new URL(`http://[${s}]`).hostname.slice(1, -1); } catch { return s; }
 }
 
-/** Lista de IP permitidas del panel. Vacía = cualquiera. cf-connecting-ip la fija la red de Supabase (el cliente no puede falsearla). */
+// cf-connecting-ip la fija la red de Supabase. Por paynext.com.py es la IP de Netlify: ahí vale la que
+// envía el reenvío, y solo si trae el secreto de Netlify (el cliente no puede falsearla).
+async function clientIp(req: Request): Promise<string> {
+  const token = req.headers.get("x-paynext-proxy");
+  const proxied = !!token && await sha256Hex(token) === PROXY_HASH;
+  return canonicalIp(req.headers.get(proxied ? "x-paynext-client-ip" : "cf-connecting-ip") ?? "");
+}
+
+/** Lista de IP permitidas del panel. Vacía = cualquiera. */
 async function checkIp(req: Request, merchantId: string) {
   const { data, error } = await db.from("merchants").select("ip_allowlist").eq("id", merchantId).single();
   if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
   const list = (data.ip_allowlist ?? []) as string[];
   if (!list.length) return;
-  const ip = canonicalIp(req.headers.get("cf-connecting-ip") ?? "");
+  const ip = await clientIp(req);
   if (!ip || !list.some((x) => canonicalIp(x) === ip)) {
     throw new ApiError(403, "ip_not_allowed", ip ? `La IP ${ip} no está en la lista de IP permitidas.` : "No pudimos comprobar tu IP. Vaciá la lista de IP permitidas o contactanos.");
   }

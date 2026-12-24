@@ -26,13 +26,13 @@
     <main>
 <section id="integracion"><h2>Integración</h2>
 <p>URL base de la API:</p>
-<div class="code"><div class="code-head"><button type="button" data-copy hidden>Copiar</button></div><pre data-lang=""><code>https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1</code></pre></div>
+<div class="code"><div class="code-head"><button type="button" data-copy hidden>Copiar</button></div><pre data-lang=""><code>https://paynext.com.py/api/v1</code></pre></div>
 <p>El recorrido de un cobro:</p>
 <ol><li>Tu servidor crea una orden con el monto, o con un producto de tu catálogo, y el medio de pago.</li><li>Redirigís al comprador a la dirección <code>checkout_url</code> que devuelve la orden.</li><li>El comprador paga y completa la verificación en la página de Paynext.</li><li>Paynext envía un webhook a tu servidor. También podés consultar la orden.</li><li>Entregás el pedido solo cuando el estado es <code>verified</code>.</li></ol>
 <p>Antes de empezar necesitás un comercio activo en Paynext, con el método de pago configurado, y una clave secreta generada en el panel, en <strong>API key</strong>.</p>
 </section><section id="autenticacion"><h2>Autenticación</h2>
 <p>Cada solicitud lleva la clave secreta en el encabezado <code>Authorization</code>. La clave empieza con <code>pn_sec_</code>.</p>
-<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY"</code></pre></div>
 <p>Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app móvil ni en un repositorio. La API no está pensada para llamarse desde el navegador.</p>
 <p>El límite es de 60 solicitudes por minuto por comercio.</p>
@@ -41,7 +41,7 @@
 <p><code>POST /orders</code> con cuerpo JSON. Responde <code>201</code> con la orden.</p>
 <table><thead><tr><th>Campo</th><th>Tipo</th><th>Detalle</th></tr></thead><tbody><tr><td data-label="Campo"><code>amount</code></td><td data-label="Tipo">número</td><td data-label="Detalle"><strong>Obligatorio si no enviás <code>product_id</code>.</strong> En guaraníes, entero entre 1.000 y 500.000.000. En dólares, de 1 a 100.000 con hasta dos decimales.</td></tr><tr><td data-label="Campo"><code>product_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">Vende un producto de tu catálogo. Ver [Vender productos](#vender-productos).</td></tr><tr><td data-label="Campo"><code>method</code></td><td data-label="Tipo"><code>transfer</code> o <code>binance</code></td><td data-label="Detalle">El medio que eligió el comprador en tu tienda. <code>transfer</code> cobra en guaraníes y <code>binance</code> en dólares.</td></tr><tr><td data-label="Campo"><code>currency</code></td><td data-label="Tipo"><code>PYG</code> o <code>USD</code></td><td data-label="Detalle">Obligatorio si no enviás <code>method</code>. Si enviás los dos, tienen que corresponder.</td></tr><tr><td data-label="Campo"><code>reference</code></td><td data-label="Tipo">texto, hasta 64</td><td data-label="Detalle">Tu número de pedido. No puede haber dos órdenes abiertas con la misma referencia.</td></tr><tr><td data-label="Campo"><code>customer</code></td><td data-label="Tipo">objeto</td><td data-label="Detalle"><code>name</code> (hasta 80) y <code>email</code> del comprador. Los dos son opcionales.</td></tr><tr><td data-label="Campo"><code>return_url</code></td><td data-label="Tipo">URL https</td><td data-label="Detalle">A dónde vuelve el comprador con el botón «Volver al comercio».</td></tr><tr><td data-label="Campo"><code>expires_in</code></td><td data-label="Tipo">entero</td><td data-label="Detalle">Minutos hasta el vencimiento, de 5 a 1.440. Si no lo enviás, se usa el plazo de tu comercio (15 minutos por defecto).</td></tr></tbody></table>
 <p>Paynext no convierte monedas. Si tu tienda ofrece los dos medios, calculá el monto en la moneda del medio elegido antes de crear la orden.</p>
-<div class="code"><div class="code-head"><span data-tab>cURL</span><span data-tab>Node.js</span><span data-tab>PHP</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+<div class="code"><div class="code-head"><span data-tab>cURL</span><span data-tab>Node.js</span><span data-tab>PHP</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -49,7 +49,7 @@
     "amount": 289000,
     "reference": "PED-10432",
     "return_url": "https://tutienda.com/pedido/10432"
-  }'</code></pre><pre data-lang="Node.js"><code>const res = await fetch("https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders", {
+  }'</code></pre><pre data-lang="Node.js"><code>const res = await fetch("https://paynext.com.py/api/v1/orders", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${process.env.PAYNEXT_SECRET_KEY}`,
@@ -59,7 +59,7 @@
 });
 const order = await res.json();
 if (!res.ok) throw new Error(order.error.message);
-// Redirigí al comprador a order.checkout_url</code></pre><pre data-lang="PHP"><code>$ch = curl_init("https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders");
+// Redirigí al comprador a order.checkout_url</code></pre><pre data-lang="PHP"><code>$ch = curl_init("https://paynext.com.py/api/v1/orders");
 curl_setopt_array($ch, [
   CURLOPT_POST =&gt; true,
   CURLOPT_RETURNTRANSFER =&gt; true,
@@ -105,7 +105,7 @@ $order = json_decode(curl_exec($ch), true);
 <p>Para crear la orden enviá, además de los campos de siempre:</p>
 <table><thead><tr><th>Campo</th><th>Tipo</th><th>Detalle</th></tr></thead><tbody><tr><td data-label="Campo"><code>product_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">El producto. No envíes <code>amount</code>.</td></tr><tr><td data-label="Campo"><code>variant_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">Obligatorio si el producto tiene variantes.</td></tr><tr><td data-label="Campo"><code>quantity</code></td><td data-label="Tipo">entero</td><td data-label="Detalle">De 1 a 20. Por defecto 1. Los productos de tipo <code>link</code> se compran de a uno.</td></tr><tr><td data-label="Campo"><code>shipping</code></td><td data-label="Tipo">objeto</td><td data-label="Detalle">Obligatorio en productos físicos: <code>name</code>, <code>phone</code>, <code>address</code> y <code>city</code>.</td></tr></tbody></table>
 <p>Sin <code>method</code> ni <code>currency</code>, la orden se crea en guaraníes si el producto tiene ese precio y en dólares si no.</p>
-<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{

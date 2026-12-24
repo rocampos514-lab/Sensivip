@@ -7,7 +7,7 @@ Cobrá desde tu tienda por transferencia bancaria o Binance Pay. Paynext verific
 URL base de la API:
 
 ```text
-https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1
+https://paynext.com.py/api/v1
 ```
 
 El recorrido de un cobro:
@@ -25,7 +25,7 @@ Antes de empezar necesitás un comercio activo en Paynext, con el método de pag
 Cada solicitud lleva la clave secreta en el encabezado `Authorization`. La clave empieza con `pn_sec_`.
 
 ```bash
-curl https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+curl https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY"
 ```
 
@@ -53,7 +53,7 @@ En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu 
 Paynext no convierte monedas. Si tu tienda ofrece los dos medios, calculá el monto en la moneda del medio elegido antes de crear la orden.
 
 ```bash
-curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -65,7 +65,7 @@ curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders
 ```
 
 ```javascript
-const res = await fetch("https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders", {
+const res = await fetch("https://paynext.com.py/api/v1/orders", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${process.env.PAYNEXT_SECRET_KEY}`,
@@ -79,7 +79,7 @@ if (!res.ok) throw new Error(order.error.message);
 ```
 
 ```php
-$ch = curl_init("https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders");
+$ch = curl_init("https://paynext.com.py/api/v1/orders");
 curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_RETURNTRANSFER => true,
@@ -149,7 +149,7 @@ Para crear la orden enviá, además de los campos de siempre:
 Sin `method` ni `currency`, la orden se crea en guaraníes si el producto tiene ese precio y en dólares si no.
 
 ```bash
-curl -X POST https://bvlyorbtvccfjnvdifqt.supabase.co/functions/v1/api/v1/orders \
+curl -X POST https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{

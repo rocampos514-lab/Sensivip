@@ -7,7 +7,7 @@ out=$1
 mkdir -p "$out/site/docs" "$out/netlify/edge-functions"
 cp -R "$src/index.html" "$src/assets" "$src/panel" "$src/privacidad" "$src/terminos" "$out/site/"
 cp "$src/docs/index.html" "$src/docs/api.md" "$out/site/docs/"
-cp "$src/../netlify/edge-functions/paynext-geo.js" "$out/netlify/edge-functions/"
+cp "$src/../netlify/edge-functions/"paynext-*.js "$out/netlify/edge-functions/"
 cat > "$out/netlify.toml" <<'TOML'
 [build]
   publish = "site"
