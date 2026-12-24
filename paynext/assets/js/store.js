@@ -406,8 +406,9 @@
       const owners = {};
       res[1].data.forEach(function (p) { owners[p.id] = p; });
       return res[0].data.map(function (m) {
+        // binance_accounts llega como objeto (un Pay ID por comercio), no como lista.
         const o = owners[m.owner_id] || {};
-        return Object.assign(mapMerchant(m), { ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: (m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
+        return Object.assign(mapMerchant(m), { ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: [].concat(m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
       });
     },
     async notifications() {
