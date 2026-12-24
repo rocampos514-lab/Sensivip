@@ -4,6 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ALLOWED = [
+  /^https:\/\/(www\.)?paynext\.com\.py$/,
   /^https:\/\/golden-flan-a18bb6\.netlify\.app$/,
   /^https:\/\/deploy-preview-\d+--golden-flan-a18bb6\.netlify\.app$/,
   /^https:\/\/(portal\.)?paynext\.com\.py$/,

@@ -7,4 +7,4 @@ export default async (request, context) => {
   );
 };
 
-export const config = { path: "/paynext/geo" };
+export const config = { path: ["/paynext/geo", "/geo"] };

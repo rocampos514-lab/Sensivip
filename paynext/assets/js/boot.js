@@ -28,7 +28,7 @@
     let ready;
     window.PN_SESSION_READY = new Promise(function (done) { ready = done; });
     try {
-      const r = await fetch("/paynext/geo", { cache: "no-store" });
+      const r = await fetch(location.pathname.split("/panel/")[0] + "/geo", { cache: "no-store" });
       if (r.ok) place = await r.json();
     } catch (e) { /* sin ubicación */ }
     const beat = async function () {

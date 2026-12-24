@@ -161,11 +161,10 @@
     const email = user.email || "";
     return {
       today: today.toISOString(),
-      payBase: window.PN_CONFIG.payDomain + "/" + merchantRow.slug + "/",
+      payBase: merchantRow.slug + "/",
       linkUrl: function (slug) {
-        // Con el dominio de pago activo, el link es corto; mientras tanto apunta al checkout alojado junto al panel.
-        if (location.hostname.slice(-14) === "paynext.com.py") return "https://" + window.PN_CONFIG.payDomain + "/" + merchantRow.slug + "/" + slug;
-        return location.origin + "/paynext/panel/checkout/?m=" + merchantRow.slug + "&l=" + slug;
+        // El checkout vive junto al panel, tanto en el dominio propio como en las vistas de Netlify.
+        return location.origin + location.pathname.split("/panel/")[0] + "/panel/checkout/?m=" + merchantRow.slug + "&l=" + slug;
       },
       merchant: mapMerchant(merchantRow),
       user: { id: user.id, name: profile.full_name || email.split("@")[0], initials: initials(profile.full_name || email), email: email, phone: profile.phone || merchantRow.phone || "", role: "Titular", isAdmin: !!profile.is_admin, provider: (user.app_metadata && user.app_metadata.provider) || "email" },

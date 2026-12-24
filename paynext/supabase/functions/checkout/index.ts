@@ -5,6 +5,7 @@ import { buildPrompt, judge, parseExtraction, phoneNumber, SCHEMA, words } from 
 import { fetchTransactions, matchTransaction, TX_ID } from "./binance.ts";
 
 const ALLOWED = [
+  /^https:\/\/(www\.)?paynext\.com\.py$/,
   /^https:\/\/golden-flan-a18bb6\.netlify\.app$/,
   /^https:\/\/deploy-preview-\d+--golden-flan-a18bb6\.netlify\.app$/,
   /^https:\/\/(pay\.|portal\.)?paynext\.com\.py$/,
