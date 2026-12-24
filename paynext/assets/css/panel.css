@@ -587,3 +587,41 @@ svg { flex: none; }
 .fixed-value { margin: 2px 0 0; font-size: 14.5px; font-weight: 500; }
 .input.file { padding: 8px 10px; height: auto; }
 .pay-card .pc-merchant b { font-weight: inherit; }
+
+/* Uso del plan */
+.gauges { list-style: none; margin: 0; padding: 0; }
+.gauge { padding: 18px 0; border-top: 1px solid var(--line-soft); }
+.gauge:first-child { padding-top: 0; border-top: 0; }
+.gauge:last-child { padding-bottom: 0; }
+.gauge-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.gauge-head span { font-weight: 500; }
+.gauge-head p { margin: 0; color: var(--ink-3); font-size: 14px; font-variant-numeric: tabular-nums; }
+.gauge-head strong { color: var(--ink); font-size: 22px; font-weight: 600; margin-right: 2px; }
+.gauge-track { height: 8px; margin-top: 10px; border-radius: 4px; background: var(--blue-tint); overflow: hidden; }
+.gauge-track span { display: block; height: 100%; background: var(--blue); border-radius: 4px; }
+.gauge.is-high .gauge-track span { background: #B7791F; }
+.gauge.is-full .gauge-track { background: #FBE9E9; }
+.gauge.is-full .gauge-track span { background: #C53030; }
+.gauge-note { margin: 8px 0 0; font-size: 13px; color: #9B2C2C; }
+.plan-price { margin: 0 0 16px; font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+.plan-price small { font-size: 16px; font-weight: 500; margin-right: 6px; color: var(--ink-3); }
+.plan-price span { font-size: 14px; font-weight: 400; margin-left: 8px; color: var(--ink-3); letter-spacing: 0; }
+.plan-facts { margin: 0; }
+.plan-facts div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.plan-facts dt { color: var(--ink-3); }
+.plan-facts dd { margin: 0; text-align: right; }
+.plan-change { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 12px 0 12px 14px; border-left: 3px solid var(--blue); }
+.plan-change h3 { margin: 0 0 2px; font-size: 15px; }
+.plan-change p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.plan-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.plan-actions .btn { flex: 1 1 130px; justify-content: center; }
+.plan-actions .btn:disabled { opacity: .5; cursor: default; }
+.plan-fine { margin: 12px 0 0; font-size: 13px; color: var(--ink-3); }
+.plan-intro { margin: 0 0 16px; font-size: 14px; }
+.plan-options { display: grid; gap: 10px; margin-bottom: 8px; }
+.plan-option { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.plan-option:has(input:checked) { border-color: var(--blue); background: var(--blue-tint); }
+.plan-option input { margin-top: 4px; accent-color: var(--blue); }
+.plan-option strong, .plan-option em, .plan-option small { display: block; }
+.plan-option em { font-style: normal; font-size: 14px; }
+.plan-option small { margin-top: 4px; font-size: 13px; color: var(--ink-3); }

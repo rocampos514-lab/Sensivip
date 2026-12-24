@@ -283,6 +283,9 @@ async function handle(body: Record<string, unknown>, req: Request) {
       if (!methods.includes(method)) throw new Fail("method_unavailable");
       const { data: pl } = await db.from("plans").select("id, name, price_pyg, price_usd, active").eq("id", body.plan).maybeSingle();
       if (!pl || !pl.active) throw new Fail("plan_not_found", 404);
+      // Con un cambio de plan ya pagado, los meses que se sumen son de ese plan.
+      const { data: nx } = await db.from("merchants").select("next_plan_id, next_plan_from").eq("id", m.id).maybeSingle();
+      if (nx?.next_plan_from && new Date(nx.next_plan_from) > new Date() && nx.next_plan_id !== pl.id) throw new Fail("plan_change_locked", 409);
       const cur = method === "binance" ? "USD" : "PYG";
       const amount = method === "binance" ? pl.price_usd : pl.price_pyg;
       if (amount == null || Number(amount) <= 0) throw new Fail("method_unavailable");

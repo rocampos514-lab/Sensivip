@@ -311,16 +311,19 @@
   async function payView(mode) {
     stepsEl.innerHTML = "";
     document.querySelector(".alta-grid").style.gridTemplateColumns = "minmax(0, 1fr)";
-    const plans = D.plans.filter(function (p) { return p.active; });
+    const m0 = D.merchant, locked = !!(m0.nextPlanFrom && new Date(m0.nextPlanFrom) > new Date());
+    const chosenPlan = m0.nextPlanId || m0.planId;
+    // Con un cambio ya pagado solo se pueden sumar meses del plan nuevo.
+    const plans = D.plans.filter(function (p) { return p.active && (!locked || p.id === m0.nextPlanId); });
     const T = {
       pending: ["Pagá tu plan para activar tu cuenta", "Tus datos ya están cargados. Elegí el plan y pagá desde acá: cuando se verifique el pago, tu comercio queda activo."],
       paused: ["Tu plan venció", "Tu comercio está en pausa y no recibe cobros. Pagá un mes de plan y vuelve a funcionar apenas se verifique el pago."],
-      renew: ["Renovar plan", "El mes nuevo se suma al final de tu plan actual."]
+      renew: ["Pagar plan", "Se suma un mes a tu vencimiento. Si elegís otro plan, empieza cuando termine el que ya pagaste."]
     }[mode];
     view.innerHTML = "<h1>" + T[0] + "</h1><p class=\"lede\">" + T[1] + "</p>" +
       '<form class="alta-form" novalidate data-form><div class="sheet"><div class="sheet-body" style="padding:24px"><div class="plan-pick" role="radiogroup" aria-label="Planes">' +
       plans.map(function (p) {
-        return '<label><input type="radio" name="plan" value="' + p.id + '"' + (p.id === D.merchant.planId ? " checked" : "") + '><span><span class="p-name">' + esc(p.name) + '</span><span class="p-sub">' + nf0.format(p.included || 0) + " por transferencia" + (p.includedBinance ? " y " + nf0.format(p.includedBinance) + " por Binance Pay" : "") + " al mes</span></span>" + '<span class="p-price">Gs. ' + nf0.format(p.price) + "<small>por mes</small></span></label>";
+        return '<label><input type="radio" name="plan" value="' + p.id + '"' + (p.id === chosenPlan ? " checked" : "") + '><span><span class="p-name">' + esc(p.name) + '</span><span class="p-sub">' + nf0.format(p.included || 0) + " por transferencia" + (p.includedBinance ? " y " + nf0.format(p.includedBinance) + " por Binance Pay" : "") + " al mes</span></span>" + '<span class="p-price">Gs. ' + nf0.format(p.price) + "<small>por mes</small></span></label>";
       }).join("") + '</div><span class="err" data-plan-err role="alert"></span>' +
       '<div class="alta-block" style="border:0;padding:20px 0 0"><h2>¿Cómo vas a pagar?</h2><div class="plan-pick" role="radiogroup" aria-label="Medio de pago" data-methods><p class="muted" style="margin:0">Cargando medios de pago…</p></div><span class="err" data-method-err role="alert"></span></div>' +
       '</div></div><div class="alta-actions"><button class="btn btn-primary" type="submit" disabled data-pay>Pagar</button>' + (mode === "renew" ? '<a class="btn btn-ghost" href="../">Volver al panel</a>' : "") + "</div></form>";

@@ -1672,17 +1672,113 @@
       '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>';
   }
 
+  /* ---------- Uso del plan ---------- */
+  const planById = function (id) { return D.plans.find(function (x) { return x.id === id; }) || null; };
+  function whenLong(iso) {
+    const d = new Date(iso);
+    return d.toLocaleDateString("es-PY", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Asuncion" }) + ", " + d.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Asuncion" });
+  }
+  const dayMonth = function (iso) { return new Date(iso).toLocaleDateString("es-PY", { day: "numeric", month: "long", timeZone: "America/Asuncion" }); };
+  const bytes = function (n) {
+    const one = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
+    return n >= 1073741824 ? one.format(n / 1073741824) + " GB" : n >= 1048576 ? one.format(n / 1048576) + " MB" : n > 0 ? nf0.format(Math.max(1, Math.round(n / 1024))) + " KB" : "0 MB";
+  };
+  const planPrice = function (p) { return money(p.price, "PYG") + " al mes" + (p.priceUsd ? " · " + money(p.priceUsd, "USD") + " con Binance Pay" : ""); };
+  // Una fila de consumo: nombre, "usado de tope" y barra. Sin tope solo se muestra lo usado.
+  function gauge(label, used, limit, usedText, limitText, note, calm) {
+    const pct = limit ? Math.min(100, used / limit * 100) : 0, state = !limit || calm ? "" : used >= limit ? " is-full" : pct >= 80 ? " is-high" : "";
+    return '<li class="gauge' + state + '"><div class="gauge-head"><span>' + label + "</span><p><strong>" + usedText + "</strong> " + (limit ? "de " + limitText : "sin límite") + "</p></div>" +
+      (limit ? '<div class="gauge-track" role="meter" aria-label="' + label + '" aria-valuemin="0" aria-valuemax="' + limit + '" aria-valuenow="' + Math.min(used, limit) + '"><span style="width:' + (used > 0 ? Math.max(1.5, pct) : 0) + '%"></span></div>' : "") +
+      (note ? '<p class="gauge-note">' + note + "</p>" : "") + "</li>";
+  }
+
+  views.uso = async function () {
+    const m = D.merchant, exempt = D.user.isAdmin || D.platform;
+    const pl = exempt ? null : planById(m.planId);
+    const head = '<div class="page-head"><div><h1>Uso</h1></div></div>';
+    view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">Cargando tu consumo…</p></div></section>';
+    let u;
+    try { u = await window.PN_API.planUsage(); }
+    catch (e) {
+      if (currentName === "uso") view.innerHTML = head + '<section class="sheet"><div class="sheet-body"><p class="muted">No pudimos cargar tu consumo. Actualizá la página en unos minutos.</p></div></section>';
+      return;
+    }
+    if (currentName !== "uso") return;
+
+    const expires = pl ? m.planExpiresAt : null;
+    const locked = !!(m.nextPlanFrom && new Date(m.nextPlanFrom) > new Date());
+    const next = pl && m.nextPlanId ? planById(m.nextPlanId) : null;
+    const stores = 1 + ((D.stores || []).length), maxStores = pl ? pl.maxStores : 0;
+    const full = function (used, lim, what) { return lim != null && pl && used >= lim ? "Los nuevos cobros " + what + " se rechazan hasta el " + dayMonth(u.period_to) + "." : ""; };
+    const gauges = '<ul class="gauges">' +
+      gauge("Verificaciones por transferencia", u.transfer, pl && pl.included, nf0.format(u.transfer), pl && nf0.format(pl.included), full(u.transfer, pl && pl.included, "por transferencia")) +
+      gauge("Verificaciones de Binance Pay", u.binance, pl && pl.includedBinance, nf0.format(u.binance), pl && nf0.format(pl.includedBinance), full(u.binance, pl && pl.includedBinance, "con Binance Pay")) +
+      gauge("Comercios", stores, maxStores, nf0.format(stores), nf0.format(maxStores), "", true) +
+      gauge("Comprobantes guardados", u.storage_bytes, pl && pl.storageMb ? pl.storageMb * 1048576 : 0, bytes(u.storage_bytes), pl && bytes((pl.storageMb || 0) * 1048576), "") +
+      "</ul>";
+
+    if (!pl) {
+      view.innerHTML = head + '<section class="sheet"><div class="sheet-head"><h2>Consumo del mes<span class="sub">Tu cuenta no tiene tope de plan</span></h2></div><div class="sheet-body">' + gauges + "</div></section>";
+      return;
+    }
+    const renews = expires && new Date(u.period_to) < new Date(expires) ? "El cupo se renueva el " + dayMonth(u.period_to) + "." : "El cupo de este mes corre hasta el " + dayMonth(u.period_to) + ".";
+    const row = function (dt, dd) { return "<div><dt>" + dt + "</dt><dd>" + dd + "</dd></div>"; };
+    const change = !next ? "" :
+      '<div class="plan-change"><div><h3>' + (locked ? "Plan " + esc(next.name) + " desde el " + dayMonth(m.nextPlanFrom) : "Cambio al plan " + esc(next.name)) + "</h3><p>" +
+      (locked ? "Ya está pagado. Hasta ese día seguís con " + esc(pl.name) + "." : "Se cobra con tu próximo pago y empieza cuando termine lo que ya pagaste de " + esc(pl.name) + ".") +
+      (maxStores && next.maxStores < stores ? " Permite " + next.maxStores + (next.maxStores === 1 ? " comercio" : " comercios") + ": los más nuevos dejarán de cobrar." : "") +
+      "</p></div>" + (locked ? "" : '<button class="btn btn-text" type="button" data-cancel-change>Cancelar cambio</button>') + "</div>";
+    const pay = next || pl;
+
+    view.innerHTML = head + '<div class="split">' +
+      '<section class="sheet"><div class="sheet-head"><h2>Consumo<span class="sub">' + renews + '</span></h2></div><div class="sheet-body">' + gauges + "</div></section>" +
+      '<section class="sheet plan-sheet"><div class="sheet-head"><h2>Plan ' + esc(pl.name) + '</h2></div><div class="sheet-body">' +
+      '<p class="plan-price">' + moneyHTML(pl.price, "PYG") + "<span>al mes</span></p>" +
+      '<dl class="plan-facts">' +
+      (expires ? row("Vence", whenLong(expires)) : "") +
+      (pl.priceUsd ? row("Con Binance Pay", money(pl.priceUsd, "USD")) : "") +
+      row("Transferencias", nf0.format(pl.included) + " por mes") +
+      row("Binance Pay", nf0.format(pl.includedBinance) + " por mes") +
+      row("Comercios", nf0.format(pl.maxStores)) +
+      row("Comprobantes", bytes((pl.storageMb || 0) * 1048576) + ", por 30 días") +
+      "</dl>" + change +
+      '<div class="plan-actions"><a class="btn btn-primary" href="alta/?renovar=1">Pagar plan</a><button class="btn btn-ghost" type="button" data-change-plan' + (locked ? " disabled" : "") + ">Cambiar plan</button></div>" +
+      '<p class="plan-fine">Pagar suma un mes de ' + esc(pay.name) + " después de tu vencimiento.</p>" +
+      "</div></section></div>";
+
+    const apply = async function (planId, msg) {
+      const r = await attempt(function () { return window.PN_API.schedulePlan(planId); }, msg, { P0001: "No pudimos cambiar el plan. Actualizá la página e intentá de nuevo." });
+      if (r.ok) { m.nextPlanId = planId === m.planId ? null : planId; m.nextPlanFrom = null; views.uso(); }
+      return r.ok;
+    };
+    const cancel = $("[data-cancel-change]", view);
+    if (cancel) cancel.addEventListener("click", function () { apply(m.planId, "Seguís con el plan " + pl.name); });
+    $("[data-change-plan]", view).addEventListener("click", function () {
+      const others = D.plans.filter(function (p) { return p.active && p.id !== pl.id; });
+      openDrawer("Cambiar plan", '<form novalidate data-plan-form><p class="muted plan-intro">El plan nuevo empieza cuando vence el que ya pagaste' + (expires ? ", el " + whenLong(expires) : "") + ".</p>" +
+        '<div class="plan-options" role="radiogroup" aria-label="Plan nuevo">' + others.map(function (p) {
+          return '<label class="plan-option"><input type="radio" name="plan" value="' + p.id + '"' + (p.id === m.nextPlanId ? " checked" : "") + "><span><strong>" + esc(p.name) + "</strong><em>" + planPrice(p) + "</em><small>" +
+            nf0.format(p.included) + " transferencias y " + nf0.format(p.includedBinance) + " Binance Pay por mes. " + nf0.format(p.maxStores) + (p.maxStores === 1 ? " comercio." : " comercios.") +
+            (p.maxStores < stores ? " Tenés " + stores + ": los más nuevos dejarán de cobrar." : "") + "</small></span></label>";
+        }).join("") + '</div><span class="err" data-plan-err role="alert"></span><div class="form-actions"><button class="btn btn-primary" type="submit">Confirmar cambio</button></div></form>', function (body) {
+        const form = $("[data-plan-form]", body);
+        form.addEventListener("submit", async function (e) {
+          e.preventDefault();
+          const picked = form.querySelector('input[name="plan"]:checked');
+          if (!picked) { $("[data-plan-err]", form).textContent = "Elegí un plan."; return; }
+          const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
+          if (await apply(picked.value, "Cambio de plan guardado")) closeDrawer(); else btn.disabled = false;
+        });
+      });
+    });
+  };
+
   views.cuenta = function () {
     const u = D.user;
     const viaGoogle = u.provider && u.provider !== "email";
     view.innerHTML =
       '<div class="page-head"><div><h1>Mi cuenta</h1></div></div>' +
       '<section class="sheet"><div class="profile-band"><span class="user-avatar">' + esc(u.initials) + '</span><div><h2 data-user-name>' + esc(u.name) + "</h2><p>" + esc(u.role) + " de " + esc(D.merchant.tradeName) + " · " + esc(u.email) + "</p></div></div></section>" +
-      (!u.isAdmin && D.merchant.planExpiresAt ? (function () {
-        const pl = D.plans.find(function (x) { return x.id === D.merchant.planId; }), d = new Date(D.merchant.planExpiresAt);
-        const when = d.toLocaleDateString("es-PY", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Asuncion" }) + ", " + d.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Asuncion" });
-        return '<section class="sheet"><div class="setting-rows"><div><div><h3>Plan ' + esc(pl ? pl.name : "") + '</h3><p>Activo hasta el ' + esc(when) + '. Al vencer, tu comercio queda en pausa hasta que renueves.</p></div><div class="control"><a class="btn btn-primary btn-sm" href="alta/?renovar=1">Renovar plan</a></div></div></div></section>';
-      })() : "") +
       '<div class="split even"><section class="sheet"><div class="sheet-head"><h2>Datos personales</h2></div><form novalidate data-profile-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "name", label: "Nombre y apellido", value: u.name, rules: "required", full: true }) +
       field({ name: "email", label: "Correo", type: "email", value: u.email, rules: "required email", full: true, hint: "Si lo cambiás, te enviamos un enlace para confirmarlo." }) +
@@ -2043,7 +2139,7 @@
   };
 
   /* ================= Enrutado ================= */
-  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
+  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admEntidades: "Entidades de origen", admPlanes: "Planes" };
   let currentName = null;
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");
