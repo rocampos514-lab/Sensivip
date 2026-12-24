@@ -1775,9 +1775,13 @@
     const t = function (label, st) { return label + ": " + (st === "verified" ? "verificada" : st === "pending" ? "por verificar" : "falta"); };
     return (m.acceptsTransfer ? t("Gmail", by.gmail) : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? t("Binance", by.binance) : "");
   }
+  // Solo se puede activar o reactivar con el plan pagado y vigente (la cuenta de la plataforma no paga).
+  function planPaid(m) { return m.exempt || (!!m.planExpiresAt && new Date(m.planExpiresAt) > new Date()); }
+  function acctState(m) { return m.accountStatus === "pending_review" && !planPaid(m) ? '<span class="status st-wait">Falta el pago</span>' : acctPill(m.accountStatus); }
+
   views.admComercios = function () {
     view.innerHTML = '<div class="page-head"><div><h1>Comercios</h1><p>Validá las conexiones con cada comercio antes de activar sus cobros.</p></div></div>' +
-      '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Por revisar</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="paused">En pausa</option><option value="suspended">Suspendidos</option></select></div></div>' +
+      '<section class="sheet"><div class="toolbar"><div class="field-inline"><label class="sr-only" for="a-f">Estado</label><select id="a-f" data-a-f><option value="">Todos los estados</option><option value="pending_review">Pago pendiente</option><option value="onboarding">En alta</option><option value="active">Activos</option><option value="paused">En pausa</option><option value="suspended">Suspendidos</option></select></div></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Comercio</th><th>Contacto</th><th>Cobros</th><th>Plan</th><th>Estado</th><th></th></tr></thead><tbody data-a-rows><tr><td colspan="6"><div class="empty-block"><strong>Cargando</strong></div></td></tr></tbody></table></div></section>';
     let list = [];
     const plan = function (id) { const p = D.plans.find(function (x) { return x.id === id; }); return p ? p.name : "—"; };
@@ -1785,13 +1789,13 @@
       const f = $("[data-a-f]").value;
       const rows = list.filter(function (m) { return !f || m.accountStatus === f; });
       $("[data-a-rows]").innerHTML = rows.length ? rows.map(function (m) {
-        const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
+        const act = m.accountStatus === "pending_review" && planPaid(m) ? '<button class="btn btn-primary btn-xs" type="button" data-set="' + m.id + ':active">Activar</button>' :
           m.accountStatus === "active" ? '<button class="btn-text danger" type="button" data-set="' + m.id + ':suspended">Suspender</button>' :
-          (m.accountStatus === "suspended" || m.accountStatus === "paused") ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
+          (m.accountStatus === "suspended" || m.accountStatus === "paused") && planPaid(m) ? '<button class="btn-text" type="button" data-set="' + m.id + ':active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
         return '<tr class="is-link" data-open-m="' + m.id + '" tabindex="0"><td data-m="full"><div class="cell-2"><strong>' + esc(m.tradeName) + '</strong><small>' + (m.ruc ? "RUC/CI " + esc(m.ruc) + " · " : "") + "alta " + dateShort(m.createdAt) + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(m.ownerName || "—") + "</span><small>" + esc(m.ownerEmail || m.email) + (m.phone || m.ownerPhone ? " · " + esc(m.phone || m.ownerPhone) : "") + "</small></div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + (m.acceptsTransfer ? "Solar" + (m.banks[0] ? " ···· " + esc(m.banks[0].number.slice(-4)) : "") : "") + (m.acceptsTransfer && m.acceptsBinance ? " · " : "") + (m.acceptsBinance ? "Binance" + (m.binance ? " " + esc(m.binance.pay_id) : "") : "") + "</span>" + (m.acceptsTransfer && m.mailbox ? "<small>" + esc(m.mailbox) + "</small>" : "") + "<small>" + credLine(m) + "</small></div></td>" +
-          '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctPill(m.accountStatus) + '</td><td class="r" data-m="end">' + act + "</td></tr>";
+          '<td data-m="hide">' + esc(plan(m.planId)) + '</td><td data-m="end">' + acctState(m) + '</td><td class="r" data-m="end">' + act + "</td></tr>";
       }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Sin comercios</strong><p>No hay comercios con ese estado.</p></div></td></tr>';
       $$("[data-set]").forEach(function (b) {
         b.addEventListener("click", function () {
@@ -1834,13 +1838,14 @@
         checks.push([!!m.binance, "Pay ID de Binance cargado"]);
         checks.push([!!bin && bin.status === "verified", "Clave de Binance verificada"]);
       }
-      checks.push([!!pl, "Plan elegido"]);
+      checks.push([!!pl, "Plan elegido" + (pl ? ": " + esc(pl.name) : "")]);
+      if (!m.exempt) checks.push([planPaid(m), planPaid(m) ? "Plan pagado, vigente hasta el " + dateLong(m.planExpiresAt) : "Plan sin pagar"]);
       checks.push([!!phone, "Teléfono de contacto cargado"]);
-      const act = m.accountStatus === "pending_review" ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Activar comercio</button>' :
+      const act = m.accountStatus === "pending_review" && planPaid(m) ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">Activar comercio</button>' :
         m.accountStatus === "active" ? '<button class="btn btn-ghost btn-sm" type="button" data-m-set="suspended">Suspender</button>' :
-        (m.accountStatus === "suspended" || m.accountStatus === "paused") ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
+        (m.accountStatus === "suspended" || m.accountStatus === "paused") && planPaid(m) ? '<button class="btn btn-primary btn-sm" type="button" data-m-set="active">' + (m.accountStatus === "paused" ? "Reanudar" : "Reactivar") + "</button>" : "";
       openDrawer(m.tradeName,
-        '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctPill(m.accountStatus) + (act ? "<div>" + act + "</div>" : "") + "</div>" +
+        '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' + acctState(m) + (act ? "<div>" + act + "</div>" : "") + "</div>" +
         (m.activationRequestedAt ? '<p class="muted" style="margin-top:8px;font-size:12.5px">Pidió la activación el ' + dateLong(m.activationRequestedAt) + "</p>" : "") + "</div>" +
         '<div class="drawer-section"><h3>Para validar antes de activar</h3><ul class="checklist">' + checks.map(function (c) { return '<li class="' + (c[0] ? "ok" : "no") + '">' + (c[0] ? "✓ " : "✗ ") + c[1] + "</li>"; }).join("") + "</ul></div>" +
         '<div class="drawer-section"><h3>Contacto</h3><dl class="kv">' +

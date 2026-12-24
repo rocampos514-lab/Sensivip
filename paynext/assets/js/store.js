@@ -436,7 +436,7 @@
     async adminMerchants() {
       const res = await Promise.all([
         db.from("merchants").select("*, bank_accounts(bank, holder, account_type, currency, number, document, active), binance_accounts(pay_id, nickname), merchant_credentials(kind, status, status_detail, checked_at)").order("created_at", { ascending: false }),
-        db.from("profiles").select("id, full_name, notif_email, phone")
+        db.from("profiles").select("id, full_name, notif_email, phone, is_admin")
       ]);
       fail(res[0].error); fail(res[1].error);
       const owners = {};
@@ -444,7 +444,7 @@
       return res[0].data.map(function (m) {
         // binance_accounts llega como objeto (un Pay ID por comercio), no como lista.
         const o = owners[m.owner_id] || {};
-        return Object.assign(mapMerchant(m), { ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: [].concat(m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
+        return Object.assign(mapMerchant(m), { exempt: !!(m.is_platform || o.is_admin), ownerName: o.full_name || "", ownerEmail: o.notif_email || "", ownerPhone: o.phone || "", banks: m.bank_accounts || [], binance: [].concat(m.binance_accounts || [])[0] || null, credentials: m.merchant_credentials || [] });
       });
     },
     async notifications() {
