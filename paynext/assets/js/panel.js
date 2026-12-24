@@ -1446,6 +1446,7 @@
     const TYPES = [
       ["payment_verified", "Pago verificado", "Cada vez que una orden se cierra como pagada."],
       ["payment_review", "Pago en revisión", "Cuando un pago no coincide del todo y necesita tu decisión."],
+      ["payment_rejected", "Pago rechazado", "Cuando un pago en revisión se rechaza."],
       ["account_approved", "Cuenta activada", "Cuando se aprueba tu cuenta para empezar a cobrar."],
       ["plan_status", "Tu plan", "Cuando se recibe el pago del plan, cuando está por vencer y cuando vence."]
     ];
@@ -1954,7 +1955,7 @@
   (function bell() {
     const root = $("[data-bell]"), btn = $("[data-bell-btn]"), pop = $("[data-bell-pop]"), dot = $("[data-bell-n]");
     let list = [], open = false;
-    const ROUTE = { payment_verified: "#/ordenes", payment_review: "#/ordenes", plan_status: "#/cuenta", account_approved: "#/dashboard", admin_new_merchant: "#/admComercios", admin_activation_request: "#/admComercios", admin_plan_paid: "#/admComercios", admin_plan_expiry: "#/admComercios" };
+    const ROUTE = { payment_verified: "#/ordenes", payment_review: "#/ordenes", payment_rejected: "#/ordenes", plan_status: "#/cuenta", account_approved: "#/dashboard", admin_new_merchant: "#/admComercios", admin_activation_request: "#/admComercios", admin_plan_paid: "#/admComercios", admin_plan_expiry: "#/admComercios" };
     const ago = function (iso) {
       const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
       if (m < 1) return "ahora";
@@ -1971,7 +1972,7 @@
       pop.innerHTML = '<div class="bell-head"><strong>Notificaciones</strong>' + (n ? '<button class="btn-text" type="button" data-bell-all>Marcar como leídas</button>' : "") + "</div>" +
         (list.length ? '<ul class="bell-list">' + list.map(function (x) {
           const lines = String(x.body).split("\n");
-          return '<li><button type="button" class="bell-item' + (x.read_at ? "" : " is-new") + '" data-n="' + x.id + '" data-k="' + esc(x.kind) + '"><strong>' + esc(lines[0]) + "</strong>" + (lines[1] ? "<span>" + esc(lines.slice(1).join(" · ")) + "</span>" : "") + "<small>" + ago(x.created_at) + "</small></button></li>";
+          return '<li><button type="button" class="bell-item' + (x.read_at ? "" : " is-new") + '" data-n="' + x.id + '" data-k="' + esc(x.kind) + '"><strong>' + esc(lines[0]) + "</strong>" + (lines[1] ? "<span>" + lines.slice(1).map(esc).join("<br>") + "</span>" : "") + "<small>" + ago(x.created_at) + "</small></button></li>";
         }).join("") + "</ul>" : '<p class="bell-empty">Todavía no tenés notificaciones.</p>');
       const all = $("[data-bell-all]", pop);
       if (all) all.addEventListener("click", function () { mark(null); });
