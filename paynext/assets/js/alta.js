@@ -134,13 +134,16 @@
       '<div class="alta-block"><div class="logo-up"><span class="prev" data-prev>' + (m.logoUrl ? '<img src="' + esc(m.logoUrl) + '" alt="">' : esc(m.initial)) + '</span><div><label class="btn btn-ghost btn-sm" for="logo" style="cursor:pointer">' + (m.logoUrl ? "Cambiar logo" : "Subir logo") + '</label><input id="logo" type="file" accept="image/png,image/jpeg,image/webp" data-logo><span class="hint" style="display:block;margin-top:6px">PNG, JPG o WebP, hasta 500 KB. Opcional.</span><span class="err" data-logo-err role="alert" style="display:block"></span></div></div></div>' +
       '<div class="form-grid" style="padding-top:22px">' +
       field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Lo verán tus clientes al pagar." }) +
-      field({ name: "legalName", label: "Razón social", value: m.legalName, hint: "Opcional" }) +
-      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "ruc", hint: "Si no tenés RUC, cargá tu cédula.", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
       field({ name: "category", label: "Rubro", type: "select", value: m.category, options: ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"] }) +
+      field({ name: "website", label: "Sitio web", type: "url", value: m.website, rules: "url", full: true, hint: "Opcional", attrs: ' placeholder="https://"' }) +
+      "</div></div></div>" +
+      // Lo de la persona responsable va aparte de lo que ve el comprador.
+      '<div class="sheet" style="margin-top:16px"><div class="sheet-body" style="padding:24px"><div class="alta-block"><h2>Datos del titular</h2><p>Son del responsable de la cuenta y no se muestran al pagar.</p><div class="form-grid">' +
+      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "ruc", hint: "Si no tenés RUC, cargá tu cédula.", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
+      field({ name: "legalName", label: "Razón social", value: m.legalName, hint: "Opcional" }) +
       field({ name: "city", label: "Ciudad", value: m.city }) +
       field({ name: "phone", label: "Teléfono de contacto", type: "tel", value: m.phone || D.user.phone, rules: "phone", attrs: ' placeholder="+595 981 000 000"' }) +
-      field({ name: "website", label: "Sitio web", type: "url", value: m.website, rules: "url", full: true, hint: "Opcional", attrs: ' placeholder="https://"' }) +
-      "</div></div></div>" + actions(false) + "</form>";
+      "</div></div></div></div>" + actions(false) + "</form>";
     const form = $("[data-form]", view); wire(form);
     let file = null;
     $("[data-logo]", view).addEventListener("change", function (e) {

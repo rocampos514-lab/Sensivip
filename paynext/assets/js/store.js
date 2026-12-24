@@ -62,6 +62,8 @@
       email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
       createdAt: m.created_at,
       accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id,
+      // Solo existe cuando la base ya permite configurar todos los comercios igual.
+      primaryActive: m.primary_active,
       acceptsTransfer: m.accepts_transfer, acceptsBinance: m.accepts_binance, mailbox: m.mailbox_address || "",
       logoPath: m.logo_path, logoUrl: m.logo_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + m.logo_path : null,
       activationRequestedAt: m.activation_requested_at, planExpiresAt: m.plan_expires_at
@@ -69,7 +71,7 @@
   }
   function logoUrl(path) { return path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + path : null; }
   function mapStore(s) {
-    return { id: s.id, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), active: s.active, createdAt: s.created_at,
+    return { id: s.id, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), category: s.category, active: s.active, createdAt: s.created_at,
       webhook: { url: s.webhook_url || "", secret: s.webhook_url ? s.webhook_secret : null, events: s.webhook_events, active: s.webhook_active, saved: !!s.webhook_url } };
   }
   function mapKey(k) { return { hint: k.hint, createdAt: k.created_at, lastUsed: k.last_used_at || null }; }
@@ -230,7 +232,7 @@
   const api = {
     async merchant(patch) {
       const row = {};
-      const map = { tradeName: "trade_name", legalName: "legal_name", ruc: "ruc", category: "category", city: "city", address: "address", email: "email", phone: "phone", website: "website", defaultCurrency: "default_currency", status: "status" };
+      const map = { tradeName: "trade_name", legalName: "legal_name", ruc: "ruc", category: "category", city: "city", address: "address", email: "email", phone: "phone", website: "website", defaultCurrency: "default_currency", status: "status", logoPath: "logo_path", primaryActive: "primary_active" };
       Object.keys(patch).forEach(function (k) { row[map[k]] = patch[k]; });
       await ok(db.from("merchants").update(row).eq("id", mid()));
     },
@@ -422,11 +424,13 @@
     },
     async addStore(s) {
       const row = { merchant_id: mid(), name: s.name, website: s.website, logo_path: s.logoPath || null };
+      if (s.category) row.category = s.category;
       return mapStore(await ok(db.from("stores").insert(row).select().single()));
     },
     async saveStore(id, s) {
       const row = { name: s.name, website: s.website, active: s.active };
       if (s.logoPath) row.logo_path = s.logoPath;
+      if (s.category) row.category = s.category;
       return mapStore(await ok(db.from("stores").update(row).eq("id", id).select().single()));
     },
     async deleteStore(id) { await ok(db.from("stores").delete().eq("id", id)); },

@@ -606,77 +606,63 @@
   }
 
   /* ---------- Mi comercio ---------- */
+  const CATEGORIES = ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"];
+  // La base ya permite rubro y pausa por comercio.
+  function sameSettings() { return D.merchant.primaryActive !== undefined; }
   views.comercio = function () {
-    const m = D.merchant;
     view.innerHTML =
-      '<div class="page-head"><div><h1>Mi comercio</h1><p>Datos que ven tus clientes al pagar y cuentas donde recibís el dinero.</p></div></div>' +
-      '<section class="sheet"><div class="merchant-head"><div class="merchant-logo" aria-hidden="true">' + esc(m.initial) + '</div><div><h2 data-merchant-name>' + esc(m.tradeName) + "</h2>" +
-      "<dl>" + (m.ruc ? "<div><dt>RUC / CI</dt><dd>" + esc(m.ruc) + "</dd></div>" : "") + "<div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
-      '<span class="status ' + (m.status === "paused" ? "st-off" : "st-ok") + '">' + (m.status === "paused" ? "Pausado" : "Activo") + "</span></div></section>" +
+      '<div class="page-head"><div><h1>Mi comercio</h1><p>Lo que ven tus clientes al pagar y las cuentas donde recibís el dinero.</p></div></div>' +
 
       storesSection() +
 
       '<section class="sheet"><div class="sheet-head"><h2>Cuentas de cobro</h2><button class="btn btn-ghost btn-sm" type="button" data-add-account>' + ICON.plus + "Agregar cuenta bancaria</button></div>" +
-      '<ul class="acct-list" data-accounts></ul></section>' +
-
-      '<section class="sheet"><div class="sheet-head"><h2>Datos del comercio' + (multi() ? '<span class="sub">' + esc(m.tradeName) + "</span>" : "") + "</h2></div>" + '<form novalidate data-merchant-form><div class="sheet-body"><div class="form-grid">' +
-      field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Aparece en tus links de pago." }) +
-      field({ name: "legalName", label: "Razón social", value: m.legalName }) +
-      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "rucopt", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
-      field({ name: "category", label: "Rubro", type: "select", value: m.category, options: ["Electrónica y accesorios", "Indumentaria y calzado", "Alimentos y bebidas", "Servicios profesionales", "Educación", "Salud y bienestar", "Software y suscripciones", "Otro"] }) +
-      field({ name: "email", label: "Correo de contacto", type: "email", value: m.email, rules: "required email" }) +
-      field({ name: "phone", label: "Teléfono", type: "tel", value: m.phone, rules: "phone" }) +
-      field({ name: "website", label: "Sitio web", type: "url", value: m.website, rules: "url", placeholder: "https://" }) +
-      field({ name: "city", label: "Ciudad", value: m.city }) +
-      field({ name: "address", label: "Dirección", value: m.address, full: true }) +
-      '</div></div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar cambios</button></div></form></section>';
+      '<ul class="acct-list" data-accounts></ul></section>';
 
     renderAccounts();
     bindStores();
-    bindForm($("[data-merchant-form]"), async function (fd, form) {
-      const patch = { tradeName: fd.get("tradeName").trim(), legalName: fd.get("legalName").trim(), ruc: fd.get("ruc").trim(), category: fd.get("category"), email: fd.get("email").trim(), phone: fd.get("phone").trim(), website: fd.get("website").trim(), city: fd.get("city").trim(), address: fd.get("address").trim() };
-      const r = await submitting(form, function () { return window.PN_API.merchant(patch); }, "Datos del comercio guardados");
-      if (!r.ok) return;
-      Object.assign(m, patch);
-      m.initial = (m.tradeName.charAt(0) || "P").toUpperCase();
-      $("[data-merchant-name]").textContent = m.tradeName;
-      bindText();
-      views.comercio();
-    });
     $("[data-add-account]").addEventListener("click", openAccountForm);
   };
 
   function storesSection() {
-    const limit = storeLimit(), total = extras().length + 1;
-    if (!D.stores || (limit < 2 && !multi())) return "";
-    const row = function (name, website, logo, status, edit) {
+    const limit = storeLimit(), total = extras().length + 1, m = D.merchant;
+    const paused = m.status === "paused";
+    const row = function (name, website, logo, status, id) {
       return '<li><span class="acct-icon store-mark" aria-hidden="true">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : esc(initials(name))) + '</span><div><div class="a-title">' + esc(name) + '</div><div class="a-sub">' + (website ? esc(website.replace(/^https?:\/\//, "")) : "Sin sitio web") + "</div></div>" +
-        '<div class="a-end">' + status + (edit ? '<button class="btn-text" type="button" data-edit-store="' + edit + '">Editar</button>' : "") + "</div></li>";
+        '<div class="a-end">' + status + '<button class="btn-text" type="button" data-edit-store="' + id + '">Editar</button></div></li>';
     };
-    const paused = D.merchant.status === "paused";
-    const pill = function (ok, label) { return '<span class="status ' + (ok ? "st-ok" : "st-off") + '">' + label + "</span>"; };
-    return '<section class="sheet"><div class="sheet-head"><h2>Comercios' + (limit < 100 ? '<span class="sub">' + total + " de " + limit + " de tu plan</span>" : "") + "</h2>" +
-      (total < limit ? '<button class="btn btn-ghost btn-sm" type="button" data-add-store>' + ICON.plus + "Agregar comercio</button>" : "") + '</div><ul class="acct-list">' +
-      row(D.merchant.tradeName, D.merchant.website, D.merchant.logoUrl, pill(!paused, paused ? "Pausado" : "Activo"), "") +
+    const pill = function (ok, label) { return '<span class="status ' + (ok ? "st-ok" : "st-off") + '">' + (label || (ok ? "Activo" : "Pausado")) + "</span>"; };
+    const several = !!D.stores && (limit > 1 || multi());
+    return '<section class="sheet"><div class="sheet-head"><h2>' + (several ? "Comercios" : "Comercio") + (several && limit < 100 ? '<span class="sub">' + total + " de " + limit + " de tu plan</span>" : "") + "</h2>" +
+      (several && total < limit ? '<button class="btn btn-ghost btn-sm" type="button" data-add-store>' + ICON.plus + "Agregar comercio</button>" : "") + '</div><ul class="acct-list">' +
+      row(m.tradeName, m.website, m.logoUrl, pill(!paused && m.primaryActive !== false), "main") +
       extras().map(function (s, i) {
-        const out = i + 2 > limit;
-        return row(s.name, s.website, s.logoUrl, out ? pill(false, "Fuera de tu plan") : pill(s.active && !paused, s.active && !paused ? "Activo" : "Pausado"), s.id);
+        return row(s.name, s.website, s.logoUrl, i + 2 > limit ? pill(false, "Fuera de tu plan") : pill(s.active && !paused), s.id);
       }).join("") + "</ul>" +
-      '<p class="store-note">Todos cobran en las mismas cuentas y comparten las verificaciones y el espacio de tu plan.</p></section>';
+      (several ? '<p class="store-note">Todos cobran en las mismas cuentas y comparten las verificaciones y el espacio de tu plan.</p>' : "") + "</section>";
   }
   function bindStores() {
     const add = $("[data-add-store]");
     if (add) add.addEventListener("click", function () { storeForm(null); });
-    $$("[data-edit-store]").forEach(function (b) { b.addEventListener("click", function () { storeForm(extras().find(function (s) { return s.id === b.dataset.editStore; })); }); });
+    $$("[data-edit-store]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const m = D.merchant;
+        storeForm(b.dataset.editStore === "main"
+          ? { main: true, name: m.tradeName, website: m.website, category: m.category, logoPath: m.logoPath, active: m.primaryActive !== false }
+          : extras().find(function (s) { return s.id === b.dataset.editStore; }));
+      });
+    });
   }
+  // El mismo formulario para todos los comercios; el primero no se puede eliminar.
   function storeForm(s) {
+    const main = !!(s && s.main);
     openDrawer(s ? "Editar comercio" : "Nuevo comercio",
       '<form novalidate data-store-form><div class="form-grid">' +
       field({ name: "name", label: "Nombre comercial", value: s ? s.name : "", rules: "required", full: true, attrs: ' maxlength="60" autocomplete="off"', hint: "Lo ven tus clientes al pagar." }) +
+      (main || sameSettings() ? field({ name: "category", label: "Rubro", type: "select", full: true, value: (s && s.category) || "Otro", options: CATEGORIES }) : "") +
       field({ name: "site", label: "Sitio web", type: "url", value: s ? s.website : "", rules: "url", full: true, placeholder: "https://", hint: "Opcional" }) +
-      '<div class="field full"><label for="f-slogo">Logo</label><input class="input file" id="f-slogo" name="logo" type="file" accept="image/png,image/jpeg,image/webp"><span class="hint">' + (s && s.logoPath ? "Elegí otro para reemplazar el actual." : "Opcional. PNG, JPG o WebP de hasta 1 MB.") + '</span><span class="err" role="alert"></span></div>' +
-      (s ? '<label class="check full"><input type="checkbox" name="active"' + (s.active ? " checked" : "") + "><span>Cobros activos<small>Si lo pausás, sus links y su API rechazan órdenes nuevas.</small></span></label>" : "") +
-      '</div><div class="form-actions">' + (s ? '<button class="btn-text danger" type="button" data-delete-store style="margin-right:auto">Eliminar comercio</button>' : "") +
+      '<div class="field full"><label for="f-slogo">Logo</label><input class="input file" id="f-slogo" name="logo" type="file" accept="image/png,image/jpeg,image/webp"><span class="hint">' + (s && s.logoPath ? "Elegí otro para reemplazar el actual." : "Opcional. PNG, JPG o WebP de hasta 500 KB.") + '</span><span class="err" role="alert"></span></div>' +
+      (s && sameSettings() ? '<label class="check full"><input type="checkbox" name="active"' + (s.active ? " checked" : "") + "><span>Cobros activos<small>Si lo pausás, sus links y su API rechazan órdenes nuevas.</small></span></label>" : "") +
+      '</div><div class="form-actions">' + (s && !main ? '<button class="btn-text danger" type="button" data-delete-store style="margin-right:auto">Eliminar comercio</button>' : "") +
       '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (s ? "Guardar" : "Crear comercio") + "</button></div></form>",
       function (body) {
         $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
@@ -685,25 +671,38 @@
           confirmAction("Eliminar comercio", "«" + s.name + "» se elimina junto con su clave de API y su webhook.", "Eliminar", async function () {
             const r = await attempt(function () { return window.PN_API.deleteStore(s.id); }, "Comercio eliminado", { "23503": "Tiene productos, links u órdenes. Pausalo en lugar de eliminarlo." });
             if (!r.ok) return;
-            D.stores = extras().filter(function (x) { return x !== s; });
+            D.stores = extras().filter(function (x) { return x.id !== s.id; });
             closeDrawer(); views.comercio();
           });
         });
         bindForm($("[data-store-form]", body), async function (fd, form) {
           const name = fd.get("name").trim(), file = fd.get("logo");
           if (name.length < 2) { toast("Escribí el nombre del comercio", true); return; }
-          if (file && file.size && (file.size > 1048576 || !/^image\/(png|jpeg|webp)$/.test(file.type))) { toast("El logo debe ser PNG, JPG o WebP de hasta 1 MB", true); return; }
-          const draft = { name: name, website: fd.get("site").trim(), active: s ? !!fd.get("active") : true };
+          if (file && file.size && (file.size > 512000 || !/^image\/(png|jpeg|webp)$/.test(file.type))) { toast("El logo debe ser PNG, JPG o WebP de hasta 500 KB", true); return; }
+          const draft = { name: name, website: fd.get("site").trim(), category: fd.get("category") || undefined, active: s && sameSettings() ? !!fd.get("active") : true };
           const r = await submitting(form, async function () {
             if (file && file.size) draft.logoPath = await window.PN_API.uploadLogo(file);
-            return s ? window.PN_API.saveStore(s.id, draft) : window.PN_API.addStore(draft);
+            if (!main) return s ? window.PN_API.saveStore(s.id, draft) : window.PN_API.addStore(draft);
+            const patch = { tradeName: draft.name, website: draft.website, category: draft.category };
+            if (draft.logoPath) patch.logoPath = draft.logoPath;
+            if (sameSettings()) patch.primaryActive = draft.active;
+            await window.PN_API.merchant(patch);
+            return patch;
           }, s ? "Comercio actualizado" : "Comercio creado", { "P0001": "Tu plan no permite más comercios." });
           if (!r.ok) return;
-          if (s) Object.assign(s, r.value); else D.stores = extras().concat(r.value);
+          if (main) {
+            const m = D.merchant;
+            Object.assign(m, r.value);
+            if (r.value.logoPath) m.logoUrl = window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + r.value.logoPath;
+            m.initial = (m.tradeName.charAt(0) || "P").toUpperCase();
+            bindText();
+          } else if (s) Object.assign(s, r.value);
+          else D.stores = extras().concat(r.value);
           closeDrawer(); views.comercio();
         });
       });
   }
+
   function credChip(c, needsKey) {
     if (!c) return needsKey ? '<span class="status st-review">Falta la clave</span>' : '<span class="status st-review">Falta la contraseña</span>';
     return c.status === "verified" ? '<span class="status st-ok">Verificado</span>' : '<span class="status st-review" title="' + esc(c.detail) + '">Por verificar</span>';
@@ -1655,6 +1654,18 @@
     });
   }
 
+  // Datos de la persona o empresa responsable de la cuenta; son comunes a todos sus comercios.
+  function holderCard() {
+    const m = D.merchant;
+    return '<section class="sheet"><div class="sheet-head"><h2>Datos del titular<span class="sub">No se muestran al pagar</span></h2></div><form novalidate data-holder-form><div class="sheet-body"><div class="form-grid">' +
+      field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "rucopt", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
+      field({ name: "legalName", label: "Razón social", value: m.legalName }) +
+      field({ name: "contact", label: "Correo de contacto", type: "email", value: m.email, rules: "required email" }) +
+      field({ name: "city", label: "Ciudad", value: m.city }) +
+      field({ name: "address", label: "Dirección", value: m.address, full: true }) +
+      '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>';
+  }
+
   views.cuenta = function () {
     const u = D.user;
     const viaGoogle = u.provider && u.provider !== "email";
@@ -1679,6 +1690,7 @@
           field({ name: "confirm", label: "Repetir nueva contraseña", type: "password", rules: "required match:newpass", full: true, attrs: ' autocomplete="new-password"' }) +
           '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Cambiar contraseña</button></div></form></section>') +
       "</div>" +
+      holderCard() +
       '<section class="sheet"><div class="sheet-head"><h2>Sesiones activas</h2><button class="btn btn-ghost btn-sm" type="button" data-signout-all>Cerrar todas las sesiones</button></div>' +
       '<ul class="session-list" data-sessions aria-live="polite"><li class="s-note">Cargando sesiones…</li></ul></section>';
 
@@ -1686,11 +1698,18 @@
       const name = fd.get("name").trim(), email = fd.get("email").trim(), phone = fd.get("phone").trim();
       const r = await submitting(form, async function () {
         await window.PN_API.profile({ name: name, phone: phone });
+        // El contacto de la cuenta es el mismo celular.
+        if (phone && phone !== D.merchant.phone) { await window.PN_API.merchant({ phone: phone }); D.merchant.phone = phone; }
         if (email.toLowerCase() !== u.email.toLowerCase()) { await window.PN_API.email(email); return "email"; }
       }, null);
       if (!r.ok) return;
       u.name = name; u.phone = phone; u.initials = initials(name); $("[data-user-name]").textContent = name; bindText();
       toast(r.value === "email" ? "Te enviamos un enlace para confirmar el nuevo correo" : "Datos guardados");
+    });
+    bindForm($("[data-holder-form]"), async function (fd, form) {
+      const patch = { ruc: fd.get("ruc").trim(), legalName: fd.get("legalName").trim(), city: fd.get("city").trim(), address: fd.get("address").trim(), email: fd.get("contact").trim() };
+      const r = await submitting(form, function () { return window.PN_API.merchant(patch); }, "Datos del titular guardados");
+      if (r.ok) Object.assign(D.merchant, patch);
     });
     const np = $("#f-newpass");
     if (np) {
