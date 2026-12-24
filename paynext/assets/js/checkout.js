@@ -692,10 +692,18 @@
     }, function (e) { fatal(errText(e)); });
     return;
   }
+  // Un link puede ser de otro comercio de la misma cuenta: el comprador ve su nombre y su logo.
+  function linkStore() {
+    return fetch(CFG.supabaseUrl + "/rest/v1/rpc/link_store", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.supabaseKey }, body: JSON.stringify({ p_merchant: MSLUG, p_link: LSLUG }) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) { return s ? { name: s.name, logo: s.logo_path ? CFG.supabaseUrl + "/storage/v1/object/public/logos/" + s.logo_path : null } : null; })
+      .catch(function () { return null; });
+  }
   if (!MSLUG || !LSLUG) { fatal(MSG.link_not_found); return; }
   api({ action: "link", merchant: MSLUG, link: LSLUG }).then(function (r) {
     if (!r.methods.length) { setMerchant(r.merchant); fatal(MSG.method_unavailable); return; }
     LINK = r.link; LINK.shipping = !!r.needs_shipping; LINK.product = r.product || null; ICONS = r.icons || {}; METHODS = r.methods; METHOD = r.methods[0]; CHOICE = !!r.link.choice && r.methods.length > 1; setMerchant(r.merchant);
+    linkStore().then(function (st) { if (st) setMerchant(st); });
     $("[data-order-ref]").textContent = r.link.title;
     if (r.link.amount != null && !CHOICE) { $("[data-total]").innerHTML = moneyHTML(r.link.amount, r.link.currency); $("[data-items]").innerHTML = "<li><span>" + esc(r.link.title) + '</span><span class="num">' + money(r.link.amount, r.link.currency) + "</span></li>"; }
     steps.email();

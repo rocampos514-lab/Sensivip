@@ -35,7 +35,8 @@
 <div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl https://paynext.com.py/api/v1/orders \
   -H "Authorization: Bearer $PAYNEXT_SECRET_KEY"</code></pre></div>
 <p>Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app móvil ni en un repositorio. La API no está pensada para llamarse desde el navegador.</p>
-<p>El límite es de 60 solicitudes por minuto por comercio.</p>
+<p>El límite es de 60 solicitudes por minuto por cuenta.</p>
+<p>Si tu cuenta tiene varios comercios, cada uno tiene su propia clave y su propio webhook. Una clave solo crea y consulta las órdenes y los productos de su comercio. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.</p>
 <p>En el panel, en <strong>API key</strong>, podés limitar la clave a las direcciones IP de tu servidor. Si la lista está vacía se aceptan solicitudes desde cualquier IP. Si tu servidor sale por IPv6, agregá también esa dirección.</p>
 </section><section id="crear-una-orden"><h2>Crear una orden</h2>
 <p><code>POST /orders</code> con cuerpo JSON. Responde <code>201</code> con la orden.</p>

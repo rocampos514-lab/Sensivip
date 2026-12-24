@@ -67,11 +67,17 @@
       activationRequestedAt: m.activation_requested_at, planExpiresAt: m.plan_expires_at
     };
   }
+  function logoUrl(path) { return path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + path : null; }
+  function mapStore(s) {
+    return { id: s.id, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), active: s.active, createdAt: s.created_at,
+      webhook: { url: s.webhook_url || "", secret: s.webhook_url ? s.webhook_secret : null, events: s.webhook_events, active: s.webhook_active, saved: !!s.webhook_url } };
+  }
+  function mapKey(k) { return { hint: k.hint, createdAt: k.created_at, lastUsed: k.last_used_at || null }; }
   function mapOrder(o) {
     const verifySeconds = o.status === "verified" && o.verified_at && o.detected_at
       ? Math.max(1, Math.round((new Date(o.verified_at) - new Date(o.detected_at)) / 1000)) : null;
     return {
-      id: "ORD-" + o.number, uuid: o.id, createdAt: o.created_at, customer: o.customer_name, email: o.customer_email,
+      id: "ORD-" + o.number, uuid: o.id, storeId: o.store_id || null, createdAt: o.created_at, customer: o.customer_name, email: o.customer_email,
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
       method: o.method, status: o.status, reference: o.reference, merchantRef: o.merchant_reference || "", fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
@@ -79,17 +85,17 @@
     };
   }
   function mapProduct(p, sold) {
-    return { id: p.id, code: p.code || null, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", variants: p.variants || [], askQuantity: !!p.ask_quantity, licenses: [], used: 0 };
+    return { id: p.id, storeId: p.store_id || null, code: p.code || null, name: p.name, sku: p.sku || "", price: Number(p.price), currency: p.currency, stock: p.stock, active: p.active, description: p.description, sold: sold || 0, deliveryType: p.delivery_type || "none", deliveryUrl: p.delivery_url || "", deliveryText: p.delivery_text || "", variants: p.variants || [], askQuantity: !!p.ask_quantity, licenses: [], used: 0 };
   }
   function mapLink(l, uses) {
-    return { id: l.id, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at, delivery: l.delivery || "none", productId: l.product_id || null, redirectUrl: l.redirect_url || "" };
+    return { id: l.id, storeId: l.store_id || null, title: l.title, slug: l.slug, amount: l.amount == null ? null : Number(l.amount), currency: l.currency, methods: l.methods, choice: !!l.choice, amountUsd: l.amount_usd == null ? null : Number(l.amount_usd), uses: uses || 0, limit: l.usage_limit, expires: l.expires_on, active: l.active, created: l.created_at, delivery: l.delivery || "none", productId: l.product_id || null, redirectUrl: l.redirect_url || "" };
   }
   function credMap(rows) {
     const o = {};
     (rows || []).forEach(function (r) { o[r.kind] = { hint: r.hint, status: r.status, detail: r.status_detail, checkedAt: r.checked_at }; });
     return o;
   }
-  function mapPlan(p) { return { id: p.id, name: p.name, price: p.price_pyg, priceUsd: p.price_usd == null ? null : Number(p.price_usd), included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
+  function mapPlan(p) { return { id: p.id, maxStores: p.max_stores || null, name: p.name, price: p.price_pyg, priceUsd: p.price_usd == null ? null : Number(p.price_usd), included: p.included_verifications, includedBinance: p.included_binance, storageMb: p.storage_mb, description: p.description, active: p.active, sort: p.sort }; }
   function mapEntity(e) { return { id: e.id, name: e.name, emailName: e.email_name, idKind: e.payer_id_kind, iconPath: e.icon_path, iconUrl: e.icon_path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/entity-icons/" + e.icon_path : null, active: e.active, sort: e.sort }; }
   function buildDaily(orders, today) {
     const map = {};
@@ -126,17 +132,21 @@
       db.from("products").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
       db.from("payment_links").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
       db.from("orders").select("*").eq("merchant_id", mid).gte("created_at", since).order("created_at", { ascending: false }).limit(2000),
-      db.from("api_keys").select("id, hint, created_at, last_used_at").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(1),
+      db.from("api_keys").select("*").eq("merchant_id", mid).order("created_at", { ascending: false }),
       db.from("webhook_endpoints").select("*").eq("merchant_id", mid).maybeSingle(),
-      db.from("webhook_deliveries").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25),
+      db.from("webhook_deliveries").select("*, orders(*)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(25),
       db.from("plans").select("*").order("sort").order("price_pyg"),
       db.from("bank_entities").select("*").order("sort").order("name"),
-      db.from("merchant_credentials").select("kind, hint, status, status_detail, checked_at").eq("merchant_id", mid)
+      db.from("merchant_credentials").select("kind, hint, status, status_detail, checked_at").eq("merchant_id", mid),
+      db.from("stores").select("*").eq("merchant_id", mid).order("created_at").order("id")
     ]);
     res.slice(0, 10).forEach(function (r) { fail(r.error); });
     const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
     const orders = res[4].data.map(mapOrder);
-    const key = res[5].data[0] || null, hook = res[6].data, deliveries = res[7].data;
+    // Un juego de claves por comercio: "" es el primero.
+    const keys = {};
+    res[5].data.forEach(function (k) { const id = k.store_id || ""; if (!keys[id]) keys[id] = mapKey(k); });
+    const key = keys[""] || null, hook = res[6].data, deliveries = res[7].data;
     const plans = res[8].data.map(mapPlan), entities = res[9].data.map(mapEntity);
 
     // Licencias cargadas: disponibles (con su código) y cuántas ya se entregaron.
@@ -175,6 +185,9 @@
       },
       plans: plans,
       entities: entities,
+      // Comercios además del primero. Si la base todavía no los admite, queda nulo y no se muestran.
+      stores: res[11].error ? null : res[11].data.map(mapStore),
+      platform: !!merchantRow.is_platform,
       credentials: credMap(res[10].error ? [] : res[10].data),
       products: products.map(function (p) { return Object.assign(mapProduct(p, soldBy[p.id]), { licenses: freeBy[p.id] || [], used: usedBy[p.id] || 0 }); }),
       orders: orders,
@@ -184,8 +197,9 @@
         publishable: merchantRow.public_key,
         secret: null,
         hint: key ? key.hint : null,
-        createdAt: key ? key.created_at : null,
-        lastUsed: key && key.last_used_at ? key.last_used_at : null,
+        createdAt: key ? key.createdAt : null,
+        lastUsed: key ? key.lastUsed : null,
+        byStore: keys,
         allowlist: merchantRow.ip_allowlist || [],
         requests24h: 0,
         errors24h: 0
@@ -193,7 +207,7 @@
       webhook: hook ? { url: hook.url, secret: hook.secret, events: hook.events, active: hook.active, saved: true } : { url: "", secret: null, events: ["order.verified", "order.rejected", "order.expired"], active: true, saved: false },
       webhookEvents: WEBHOOK_EVENTS,
       deliveries: deliveries.map(function (d) {
-        return { id: d.id, event: d.event, order: d.orders ? "ORD-" + d.orders.number : "—", at: d.created_at, code: d.status_code || 0, ms: d.duration_ms || 0, attempts: d.attempts };
+        return { id: d.id, storeId: (d.orders && d.orders.store_id) || null, event: d.event, order: d.orders ? "ORD-" + d.orders.number : "—", at: d.created_at, code: d.status_code || 0, ms: d.duration_ms || 0, attempts: d.attempts };
       }),
       notifications: { rows: NOTIF_ROWS, channels: NOTIF_CHANNELS, prefs: prefs, telegram: profile.notif_telegram, email: profile.notif_email || email },
       settings: {
@@ -279,6 +293,7 @@
       const row = { merchant_id: mid(), name: p.name, sku: p.sku || null, price: p.price, currency: p.currency, stock: p.stock, active: p.active, description: p.description || "" };
       if (p.deliveryType && p.deliveryType !== "none") Object.assign(row, { delivery_type: p.deliveryType, delivery_url: p.deliveryType === "link" ? p.deliveryUrl : null, delivery_text: p.deliveryType === "digital" ? p.deliveryText : null });
       if ((p.variants || []).length || p.askQuantity || p.hadOptions) Object.assign(row, { variants: p.variants || [], ask_quantity: !!p.askQuantity });
+      if (!p.id && p.storeId) row.store_id = p.storeId;
       const q = p.id ? db.from("products").update(row).eq("id", p.id) : db.from("products").insert(row);
       const r = await ok(q.select().single());
       // Los links que venden este producto cobran su precio actual (los de monto libre quedan igual).
@@ -314,6 +329,7 @@
     async toggleProduct(id, active) { await ok(db.from("products").update({ active: active }).eq("id", id)); },
     async addLink(l) {
       const row = { merchant_id: mid(), title: l.title, slug: l.slug, amount: l.amount, amount_usd: l.amountUsd || null, choice: !!l.choice, currency: l.currency, methods: l.methods, usage_limit: l.limit, expires_on: l.expires };
+      if (l.storeId) row.store_id = l.storeId;
       if (l.delivery !== "none") Object.assign(row, { delivery: l.delivery, product_id: l.productId || null, redirect_url: l.redirectUrl || null });
       const r = await ok(db.from("payment_links").insert(row).select().single());
       return mapLink(r, 0);
@@ -333,12 +349,15 @@
     async savePlatformIcon(key, path) { await ok(db.from("platform_icons").upsert({ key: key, icon_path: path, updated_at: new Date().toISOString() })); },
     async toggleLink(id, active) { await ok(db.from("payment_links").update({ active: active }).eq("id", id)); },
     async resolveOrder(uuid, decision) { await ok(db.rpc("resolve_order", { p_order: uuid, p_decision: decision })); },
-    async rotateKey() {
-      const secret = await ok(db.rpc("rotate_api_key"));
-      return secret;
+    async rotateKey(storeId) {
+      return ok(storeId ? db.rpc("rotate_api_key", { p_store: storeId }) : db.rpc("rotate_api_key"));
     },
     async allowlist(list) { await ok(db.from("merchants").update({ ip_allowlist: list }).eq("id", mid())); },
-    async webhook(w) {
+    async webhook(w, storeId) {
+      if (storeId) {
+        const s = await ok(db.from("stores").update({ webhook_url: w.url, webhook_events: w.events, webhook_active: w.active }).eq("id", storeId).select().single());
+        return mapStore(s).webhook;
+      }
       const row = { merchant_id: mid(), url: w.url, events: w.events, active: w.active, updated_at: new Date().toISOString() };
       const r = await ok(db.from("webhook_endpoints").upsert(row, { onConflict: "merchant_id" }).select().single());
       return { url: r.url, secret: r.secret, events: r.events, active: r.active, saved: true };
@@ -394,6 +413,16 @@
       await ok(db.storage.from("logos").upload(path, file, { contentType: file.type, upsert: false }));
       return path;
     },
+    async addStore(s) {
+      const row = { merchant_id: mid(), name: s.name, website: s.website, logo_path: s.logoPath || null };
+      return mapStore(await ok(db.from("stores").insert(row).select().single()));
+    },
+    async saveStore(id, s) {
+      const row = { name: s.name, website: s.website, active: s.active };
+      if (s.logoPath) row.logo_path = s.logoPath;
+      return mapStore(await ok(db.from("stores").update(row).eq("id", id).select().single()));
+    },
+    async deleteStore(id) { await ok(db.from("stores").delete().eq("id", id)); },
     async submitActivation() { await ok(db.rpc("submit_for_activation")); },
 
     /* Administración */
@@ -420,6 +449,7 @@
     async adminSetStatus(id, status) { await ok(db.rpc("admin_set_account_status", { p_merchant: id, p_status: status })); },
     async savePlan(p) {
       const row = { name: p.name, price_pyg: p.price, price_usd: p.priceUsd || null, included_verifications: p.included, included_binance: p.includedBinance, storage_mb: p.storageMb, description: p.description || "", active: p.active, sort: p.sort || 0 };
+      if (p.maxStores) row.max_stores = p.maxStores;
       const q = p.id ? db.from("plans").update(row).eq("id", p.id) : db.from("plans").insert(row);
       return mapPlan(await ok(q.select().single()));
     },

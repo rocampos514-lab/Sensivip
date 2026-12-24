@@ -79,6 +79,36 @@
   function statusPill(s) { return '<span class="status ' + STATUS[s][1] + '">' + STATUS[s][0] + "</span>"; }
   function methodTag(m) { return m === "binance" ? '<span class="method binance">Binance Pay</span>' : '<span class="method">Transferencia</span>'; }
 
+  /* ================= Comercios ================= */
+  // El primer comercio es la propia cuenta (storeId nulo); los demás viven en D.stores.
+  const extras = function () { return D.stores || []; };
+  const multi = function () { return extras().length > 0; };
+  function storeLimit() {
+    if (D.user.isAdmin || D.platform) return 100;
+    const pl = D.plans.find(function (x) { return x.id === D.merchant.planId; });
+    return (pl && pl.maxStores) || 1;
+  }
+  function storeName(id) {
+    const s = id && extras().find(function (x) { return x.id === id; });
+    return s ? s.name : D.merchant.tradeName;
+  }
+  function storeOptions() {
+    return [["main", D.merchant.tradeName]].concat(extras().map(function (s) { return [s.id, s.name]; }));
+  }
+  const storeValue = function (v) { return !v || v === "main" ? null : v; };
+  // Selector del comercio que se está viendo en API key y Webhook.
+  let viewStore = null;
+  function storePicker() {
+    if (!multi()) { viewStore = null; return ""; }
+    if (viewStore && !extras().some(function (s) { return s.id === viewStore; })) viewStore = null;
+    return '<div class="field-inline"><label class="sr-only" for="v-store">Comercio</label><select id="v-store" data-view-store>' +
+      storeOptions().map(function (o) { return '<option value="' + esc(o[0]) + '"' + (storeValue(o[0]) === viewStore ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select></div>";
+  }
+  function bindStorePicker(redraw) {
+    const sel = $("[data-view-store]");
+    if (sel) sel.addEventListener("change", function () { viewStore = storeValue(sel.value); redraw(); });
+  }
+
   /* ================= Operaciones con el servidor ================= */
   function friendly(e, map) {
     if (e && map && map[e.code]) return map[e.code];
@@ -584,10 +614,12 @@
       "<dl>" + (m.ruc ? "<div><dt>RUC / CI</dt><dd>" + esc(m.ruc) + "</dd></div>" : "") + "<div><dt>ID de comercio</dt><dd class=\"mono\">" + esc(m.merchantId) + "</dd></div><div><dt>Alta</dt><dd>" + dateLong(m.createdAt) + "</dd></div></dl></div>" +
       '<span class="status ' + (m.status === "paused" ? "st-off" : "st-ok") + '">' + (m.status === "paused" ? "Pausado" : "Activo") + "</span></div></section>" +
 
+      storesSection() +
+
       '<section class="sheet"><div class="sheet-head"><h2>Cuentas de cobro</h2><button class="btn btn-ghost btn-sm" type="button" data-add-account>' + ICON.plus + "Agregar cuenta bancaria</button></div>" +
       '<ul class="acct-list" data-accounts></ul></section>' +
 
-      '<section class="sheet"><div class="sheet-head"><h2>Datos del comercio</h2></div><form novalidate data-merchant-form><div class="sheet-body"><div class="form-grid">' +
+      '<section class="sheet"><div class="sheet-head"><h2>Datos del comercio' + (multi() ? '<span class="sub">' + esc(m.tradeName) + "</span>" : "") + "</h2></div>" + '<form novalidate data-merchant-form><div class="sheet-body"><div class="form-grid">' +
       field({ name: "tradeName", label: "Nombre comercial", value: m.tradeName, rules: "required", hint: "Aparece en tus links de pago." }) +
       field({ name: "legalName", label: "Razón social", value: m.legalName }) +
       field({ name: "ruc", label: "RUC / CI", value: m.ruc, rules: "rucopt", attrs: ' inputmode="text" autocapitalize="off" autocomplete="off" placeholder="80012345-6"' }) +
@@ -600,6 +632,7 @@
       '</div></div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar cambios</button></div></form></section>';
 
     renderAccounts();
+    bindStores();
     bindForm($("[data-merchant-form]"), async function (fd, form) {
       const patch = { tradeName: fd.get("tradeName").trim(), legalName: fd.get("legalName").trim(), ruc: fd.get("ruc").trim(), category: fd.get("category"), email: fd.get("email").trim(), phone: fd.get("phone").trim(), website: fd.get("website").trim(), city: fd.get("city").trim(), address: fd.get("address").trim() };
       const r = await submitting(form, function () { return window.PN_API.merchant(patch); }, "Datos del comercio guardados");
@@ -608,9 +641,69 @@
       m.initial = (m.tradeName.charAt(0) || "P").toUpperCase();
       $("[data-merchant-name]").textContent = m.tradeName;
       bindText();
+      views.comercio();
     });
     $("[data-add-account]").addEventListener("click", openAccountForm);
   };
+
+  function storesSection() {
+    const limit = storeLimit(), total = extras().length + 1;
+    if (!D.stores || (limit < 2 && !multi())) return "";
+    const row = function (name, website, logo, status, edit) {
+      return '<li><span class="acct-icon store-mark" aria-hidden="true">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : esc(initials(name))) + '</span><div><div class="a-title">' + esc(name) + '</div><div class="a-sub">' + (website ? esc(website.replace(/^https?:\/\//, "")) : "Sin sitio web") + "</div></div>" +
+        '<div class="a-end">' + status + (edit ? '<button class="btn-text" type="button" data-edit-store="' + edit + '">Editar</button>' : "") + "</div></li>";
+    };
+    const paused = D.merchant.status === "paused";
+    const pill = function (ok, label) { return '<span class="status ' + (ok ? "st-ok" : "st-off") + '">' + label + "</span>"; };
+    return '<section class="sheet"><div class="sheet-head"><h2>Comercios' + (limit < 100 ? '<span class="sub">' + total + " de " + limit + " de tu plan</span>" : "") + "</h2>" +
+      (total < limit ? '<button class="btn btn-ghost btn-sm" type="button" data-add-store>' + ICON.plus + "Agregar comercio</button>" : "") + '</div><ul class="acct-list">' +
+      row(D.merchant.tradeName, D.merchant.website, D.merchant.logoUrl, pill(!paused, paused ? "Pausado" : "Activo"), "") +
+      extras().map(function (s, i) {
+        const out = i + 2 > limit;
+        return row(s.name, s.website, s.logoUrl, out ? pill(false, "Fuera de tu plan") : pill(s.active && !paused, s.active && !paused ? "Activo" : "Pausado"), s.id);
+      }).join("") + "</ul>" +
+      '<p class="store-note">Todos cobran en las mismas cuentas y comparten las verificaciones y el espacio de tu plan.</p></section>';
+  }
+  function bindStores() {
+    const add = $("[data-add-store]");
+    if (add) add.addEventListener("click", function () { storeForm(null); });
+    $$("[data-edit-store]").forEach(function (b) { b.addEventListener("click", function () { storeForm(extras().find(function (s) { return s.id === b.dataset.editStore; })); }); });
+  }
+  function storeForm(s) {
+    openDrawer(s ? "Editar comercio" : "Nuevo comercio",
+      '<form novalidate data-store-form><div class="form-grid">' +
+      field({ name: "name", label: "Nombre comercial", value: s ? s.name : "", rules: "required", full: true, attrs: ' maxlength="60" autocomplete="off"', hint: "Lo ven tus clientes al pagar." }) +
+      field({ name: "site", label: "Sitio web", type: "url", value: s ? s.website : "", rules: "url", full: true, placeholder: "https://", hint: "Opcional" }) +
+      '<div class="field full"><label for="f-slogo">Logo</label><input class="input file" id="f-slogo" name="logo" type="file" accept="image/png,image/jpeg,image/webp"><span class="hint">' + (s && s.logoPath ? "Elegí otro para reemplazar el actual." : "Opcional. PNG, JPG o WebP de hasta 1 MB.") + '</span><span class="err" role="alert"></span></div>' +
+      (s ? '<label class="check full"><input type="checkbox" name="active"' + (s.active ? " checked" : "") + "><span>Cobros activos<small>Si lo pausás, sus links y su API rechazan órdenes nuevas.</small></span></label>" : "") +
+      '</div><div class="form-actions">' + (s ? '<button class="btn-text danger" type="button" data-delete-store style="margin-right:auto">Eliminar comercio</button>' : "") +
+      '<button class="btn btn-ghost btn-sm" type="button" data-drawer-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">' + (s ? "Guardar" : "Crear comercio") + "</button></div></form>",
+      function (body) {
+        $("[data-drawer-cancel]", body).addEventListener("click", closeDrawer);
+        const del = $("[data-delete-store]", body);
+        if (del) del.addEventListener("click", function () {
+          confirmAction("Eliminar comercio", "«" + s.name + "» se elimina junto con su clave de API y su webhook.", "Eliminar", async function () {
+            const r = await attempt(function () { return window.PN_API.deleteStore(s.id); }, "Comercio eliminado", { "23503": "Tiene productos, links u órdenes. Pausalo en lugar de eliminarlo." });
+            if (!r.ok) return;
+            D.stores = extras().filter(function (x) { return x !== s; });
+            closeDrawer(); views.comercio();
+          });
+        });
+        bindForm($("[data-store-form]", body), async function (fd, form) {
+          const name = fd.get("name").trim(), file = fd.get("logo");
+          if (name.length < 2) { toast("Escribí el nombre del comercio", true); return; }
+          if (file && file.size && (file.size > 1048576 || !/^image\/(png|jpeg|webp)$/.test(file.type))) { toast("El logo debe ser PNG, JPG o WebP de hasta 1 MB", true); return; }
+          const draft = { name: name, website: fd.get("site").trim(), active: s ? !!fd.get("active") : true };
+          const r = await submitting(form, async function () {
+            if (file && file.size) draft.logoPath = await window.PN_API.uploadLogo(file);
+            return s ? window.PN_API.saveStore(s.id, draft) : window.PN_API.addStore(draft);
+          }, s ? "Comercio actualizado" : "Comercio creado", { "P0001": "Tu plan no permite más comercios." });
+          if (!r.ok) return;
+          if (s) Object.assign(s, r.value); else D.stores = extras().concat(r.value);
+          closeDrawer(); views.comercio();
+        });
+      });
+  }
   function credChip(c, needsKey) {
     if (!c) return needsKey ? '<span class="status st-review">Falta la clave</span>' : '<span class="status st-review">Falta la contraseña</span>';
     return c.status === "verified" ? '<span class="status st-ok">Verificado</span>' : '<span class="status st-review" title="' + esc(c.detail) + '">Por verificar</span>';
@@ -728,7 +821,7 @@
       $("[data-p-rows]").innerHTML = list.length ? list.map(function (p) {
         const n = p.deliveryType === "license" ? p.licenses.length : p.stock;
         const st = n == null ? '<span class="muted">Sin control</span>' : n === 0 ? '<span class="stock-out">Sin stock</span>' : n <= 10 ? '<span class="stock-low">' + n + " u.</span>" : n + " u.";
-        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + "</div></div></td>" +
+        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + (multi() ? "<small>" + esc(storeName(p.storeId)) + "</small>" : "") + "</div></div></td>" +
           '<td class="amount">' + (p.variants.length ? '<span class="muted" style="font-weight:400;font-size:12.5px">Desde </span>' : "") + moneyHTML(p.price, p.currency) + '</td><td class="r num" data-m="end">' + st + '</td><td class="r num" data-m="hide">' + p.sold + "</td>" +
           '<td><label class="switch"><input type="checkbox" data-toggle-product="' + p.id + '"' + (p.active ? " checked" : "") + ' aria-label="' + esc(p.name) + ' a la venta"><span></span></label></td>' +
           '<td class="r" data-m="end"><button class="btn-text" type="button" data-edit-product="' + p.id + '">Editar</button></td></tr>';
@@ -798,6 +891,9 @@
     openDrawer(isNew ? "Nuevo producto" : "Editar producto",
       '<form novalidate data-prod-form><div class="form-grid">' +
       (isNew || !p.code ? "" : idLine("product_id", p.code)) +
+      (!multi() ? "" : isNew
+        ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un comercio"]].concat(storeOptions()) })
+        : '<div class="field full"><span class="label">Comercio</span><p class="fixed-value">' + esc(storeName(p.storeId)) + "</p></div>") +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
       field({ name: "sku", label: "SKU", value: base.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
       field({ name: "stock", label: "Stock", value: base.stock == null ? "" : base.stock, rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si no controlás stock" }) +
@@ -863,7 +959,7 @@
         showKind();
         bindForm($("[data-prod-form]", body), async function (fd, form) {
           const price = Number(String(fd.get("price")).replace(/\./g, "").replace(",", "."));
-          const draft = { id: isNew ? null : p.id, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim(),
+          const draft = { id: isNew ? null : p.id, storeId: isNew ? storeValue(fd.get("store")) : p.storeId, sold: base.sold, name: fd.get("name").trim(), sku: fd.get("sku").trim(), price: price, currency: fd.get("currency"), stock: fd.get("stock") === "" ? null : Number(fd.get("stock")), active: !!fd.get("active"), description: fd.get("description").trim(),
             deliveryType: fd.get("deliveryType"), deliveryUrl: String(fd.get("deliveryUrl") || "").trim(), deliveryText: String(fd.get("deliveryText") || "").trim(), licenses: base.licenses, used: base.used };
           const lines = function (t) { return String(t || "").split("\n").map(function (c) { return c.trim().slice(0, 500); }).filter(function (c, i, all) { return c && all.indexOf(c) === i; }); };
           const rows = fd.get("hasVariants") ? $$("[data-variant]", form) : [];
@@ -947,6 +1043,7 @@
     const v = linkPrices(l);
     const amount = v.amount == null ? "Lo define el cliente" : (v.from ? "Desde " : "") + (l.choice ? money(v.amount, "PYG") + " · " + money(v.usd, "USD") : money(v.amount, l.currency));
     const rows = [["Concepto", l.title], ["Monto", amount], ["Cobra con", l.choice ? "Transferencia o Binance" : l.methods[0] === "binance" ? "Binance" : "Transferencia"], ["Entrega", linkDelivery(l)]];
+    if (multi()) rows.unshift(["Comercio", storeName(l.storeId)]);
     if (l.limit) rows.push(["Límite", l.limit + (l.limit === 1 ? " pago" : " pagos")]);
     if (l.expires) rows.push(["Vence", dateShort(l.expires + "T12:00:00")]);
     $("[data-share-list]", share).innerHTML = rows.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
@@ -964,6 +1061,7 @@
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-toggle-create aria-expanded="' + open + '">' + ICON.plus + "Crear link</button></div></div>" +
       '<section class="sheet" data-create' + (open ? "" : " hidden") + '><div class="link-create"><form novalidate data-link-form>' +
       '<div class="form-grid">' +
+      (multi() ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un comercio"]].concat(storeOptions()) }) : "") +
       field({ name: "title", label: "Concepto", rules: "required", full: true, placeholder: "Ej.: Parlante Ñandutí · color arena" }) +
       '<div class="field" data-amount-kind><span class="label">Monto</span><div class="seg" role="group" aria-label="Tipo de monto"><button type="button" data-amount-mode="fixed" aria-pressed="true">Fijo</button><button type="button" data-amount-mode="open" aria-pressed="false">Lo define el cliente</button></div></div>' +
       '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG">Gs.</option><option value="USD">US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
@@ -975,14 +1073,14 @@
       '<div class="field" data-usd-field hidden><label for="f-lusd">Importe en US$ (Binance Pay)</label><div class="input-group"><span class="addon">US$</span><input class="input" id="f-lusd" name="amountUsd" inputmode="decimal" placeholder="0,00"></div><span class="err" role="alert"></span></div>' +
       field({ name: "delivery", label: "Qué entrega al pagar", type: "select", full: true, value: "none", options: [["none", "Sin producto (solo cobra)"], ["product", "Elegir de mis productos"], ["url", "Enlace"]] }) +
       '<div class="field full" data-delivery-product hidden><label for="f-productId">Producto</label><select class="select" id="f-productId" name="productId"><option value="">Elegí un producto</option>' +
-      D.products.filter(function (p) { return p.active; }).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " · " + productLabel(p) + " · " + deliveryName(p.deliveryType)) + "</option>"; }).join("") + "</select>" +
+      (multi() ? "" : D.products.filter(function (p) { return p.active; }).map(productOption).join("")) + "</select>" +
       (D.products.some(function (p) { return p.active; }) ? "" : '<span class="hint">No tenés productos a la venta. <a href="#/productos">Cargá el primero</a>.</span>') + '<span class="hint" data-product-price></span><span class="err" role="alert"></span></div>' +
       '<div class="field full" data-delivery-url hidden><label for="f-redirectUrl">Enlace de destino</label><input class="input" id="f-redirectUrl" name="redirectUrl" type="url" placeholder="https://" autocomplete="off"><span class="hint">Tu cliente va a esta dirección cuando su pago queda verificado.</span><span class="err" role="alert"></span></div>' +
       field({ name: "slug", label: "Dirección del link", rules: "required slug", full: true, addon: esc(D.payBase), attrs: ' autocomplete="off"' }) +
       field({ name: "limit", label: "Límite de pagos", rules: "integer", hint: "Opcional", attrs: ' inputmode="numeric"' }) +
       field({ name: "expires", label: "Vence el", type: "date", hint: "Opcional", attrs: ' min="' + NOWL.toISOString().slice(0, 10) + '"' }) +
       '</div><div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px"><button class="btn btn-ghost btn-sm" type="button" data-cancel-create>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Crear link</button></div></form>' +
-      '<aside class="link-preview" aria-label="Así lo verá tu cliente"><div class="pay-card"><div class="pc-merchant"><span>' + esc(D.merchant.initial) + "</span>" + esc(D.merchant.tradeName) + '</div><h3 data-pv-title>Concepto del pago</h3><div class="pc-amount" data-pv-amount>Gs. 0</div>' +
+      '<aside class="link-preview" aria-label="Así lo verá tu cliente"><div class="pay-card"><div class="pc-merchant"><span data-pv-initial>' + esc(D.merchant.initial) + "</span><b data-pv-store>" + esc(D.merchant.tradeName) + '</b></div><h3 data-pv-title>Concepto del pago</h3><div class="pc-amount" data-pv-amount>Gs. 0</div>' +
       '<div class="pc-methods" data-pv-methods></div><div class="pc-foot"><img src="../assets/img/logo-mark.svg" alt="">Verificado por Paynext</div></div></aside></div></section>' +
 
       '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Link</th><th class="r">Monto</th><th>Métodos</th><th>Pagos</th><th>Vence</th><th>Activo</th><th></th></tr></thead><tbody data-link-rows></tbody></table></div></section>';
@@ -1057,7 +1155,7 @@
     };
     const setOpen = function (v) { createBox.hidden = !v; toggle.setAttribute("aria-expanded", v); if (v) form.elements.title.focus(); };
     toggle.addEventListener("click", function () { setOpen(createBox.hidden); });
-    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links"); });
+    $("[data-cancel-create]").addEventListener("click", function () { form.reset(); if (multi()) applyStore(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links"); });
     $$("[data-pay-mode]").forEach(function (b) { b.addEventListener("click", function () { pay = b.dataset.payMode; applyPay(); }); });
     $$("[data-amount-mode]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -1065,6 +1163,16 @@
         applyPay();
       });
     });
+    // Cada comercio ofrece sus propios productos.
+    const applyStore = function () {
+      const picked = form.elements.store.value, id = storeValue(picked), name = storeName(id);
+      const list = picked ? D.products.filter(function (p) { return p.active && p.storeId === id; }) : [];
+      form.elements.productId.innerHTML = '<option value="">' + (!picked ? "Elegí primero el comercio" : list.length ? "Elegí un producto" : "Este comercio no tiene productos a la venta") + "</option>" + list.map(productOption).join("");
+      $("[data-pv-store]").textContent = name;
+      $("[data-pv-initial]").textContent = (name.trim().charAt(0) || "P").toUpperCase();
+      applyPay();
+    };
+    if (multi()) form.elements.store.addEventListener("change", applyStore);
     const slugify = function (s) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); };
     form.elements.title.addEventListener("input", function () { if (!slugTouched) form.elements.slug.value = slugify(form.elements.title.value); preview(); });
     form.elements.slug.addEventListener("input", function () { slugTouched = true; });
@@ -1090,6 +1198,7 @@
       applyPay();
     });
     applyDelivery();
+    if (multi()) applyStore();
     const dupSlug = function () {
       const f = form.elements.slug.closest(".field");
       f.classList.add("is-invalid"); f.querySelector(".err").textContent = "Ya tenés un link con esa dirección.";
@@ -1106,6 +1215,7 @@
       }
       const v = amounts();
       const link = {
+        storeId: storeValue(fd.get("store")),
         title: fd.get("title").trim(), slug: slug,
         amount: v.amount, amountUsd: v.usd, choice: pay === "choice",
         currency: pay === "binance" ? "USD" : "PYG", methods: pay === "choice" ? ["transfer", "binance"] : [pay],
@@ -1115,10 +1225,11 @@
       const r = await submitting(form, function () { return window.PN_API.addLink(link); }, null, { "23505": "Ya tenés un link con esa dirección." });
       if (!r.ok) return;
       D.links.unshift(r.value);
-      form.reset(); slugTouched = false; applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links");
+      form.reset(); slugTouched = false; if (multi()) applyStore(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links");
       drawLinks(); openShare(r.value);
     });
   };
+  function productOption(p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " · " + productLabel(p) + " · " + deliveryName(p.deliveryType)) + "</option>"; }
   function amountCell(l) {
     const v = linkPrices(l);
     if (v.amount == null) return '<span class="muted" style="font-weight:400">A elección</span>';
@@ -1131,7 +1242,7 @@
       const expired = l.expires && new Date(l.expires + "T23:59:59-03:00") < NOW;
       const full = l.limit && l.uses >= l.limit;
       const usage = l.limit ? '<div class="usage"><span class="num">' + l.uses + " / " + l.limit + '</span><span class="usage-bar"><span style="width:' + Math.min(100, l.uses / l.limit * 100) + '%"></span></span></div>' : '<span class="num">' + l.uses + "</span>";
-      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong>' + (l.delivery !== "none" ? "<small>" + esc(linkDelivery(l)) + "</small>" : "") + '<span class="link-url">' + esc(url) +
+      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong>' + (multi() ? "<small>" + esc(storeName(l.storeId)) + "</small>" : "") + (l.delivery !== "none" ? "<small>" + esc(linkDelivery(l)) + "</small>" : "") + '<span class="link-url">' + esc(url) +
         '<button class="copy-btn" type="button" data-copy="' + esc(D.linkUrl(l.slug)) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
         '<td class="amount">' + amountCell(l) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
@@ -1254,7 +1365,7 @@
       orderPage = Math.min(orderPage, pages - 1);
       const slice = list.slice(orderPage * PER, orderPage * PER + PER);
       $("[data-o-rows]").innerHTML = slice.length ? slice.map(function (o) {
-        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small></div></td>" +
+        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small>" + (multi() ? "<small>" + esc(storeName(o.storeId)) + "</small>" : "") + "</div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(o.customer) + "</span><small>" + esc(o.email) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.product) + (o.qty > 1 ? ' <span class="muted">× ' + o.qty + "</span>" : "") + "</td>" +
           '<td data-m="hide">' + methodTag(o.method) + (o.reference ? '<div class="muted" style="font-size:12.5px;margin-top:3px">' + (o.method === "binance" ? "Order ID " : "Op. ") + '<span class="code-pill">' + esc(o.reference) + "</span></div>" : "") + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
@@ -1305,6 +1416,7 @@
       '<div class="drawer-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div class="detail-amount">' + moneyHTML(o.amount, o.currency) + "</div>" + statusPill(o.status) + "</div>" +
       (o.product ? '<p class="muted" style="margin-top:4px">' + esc(o.product) + (o.qty > 1 ? " × " + o.qty : "") + "</p>" : "") + "</div>" +
       '<div class="drawer-section"><h3>Detalle</h3><dl class="kv">' +
+      (multi() ? "<dt>Comercio</dt><dd>" + esc(storeName(o.storeId)) + "</dd>" : "") +
       "<dt>Cliente</dt><dd>" + esc(o.customer || "—") + (o.email ? '<br><span class="muted">' + esc(o.email) + "</span>" : "") + "</dd>" +
       "<dt>Método</dt><dd>" + methodTag(o.method) + "</dd>" +
       (o.reference ? "<dt>" + (o.method === "binance" ? "Order ID Binance" : "N.º de operación") + '</dt><dd><span class="code-pill">' + esc(o.reference) + "</span></dd>" : "") +
@@ -1351,10 +1463,14 @@
 
   /* ---------- API key ---------- */
   views.api = function () {
-    const k = D.apiKeys;
+    const picker = storePicker();
+    // La lista de IP es de la cuenta; la clave es de cada comercio.
+    const k = viewStore ? Object.assign({ hint: null, createdAt: null, lastUsed: null, secret: null }, D.apiKeys.byStore[viewStore], { publishable: D.apiKeys.publishable, allowlist: D.apiKeys.allowlist }) : D.apiKeys;
+    const saveKey = function () { if (viewStore) D.apiKeys.byStore[viewStore] = { hint: k.hint, createdAt: k.createdAt, lastUsed: k.lastUsed, secret: k.secret }; };
+    const saveList = function (next) { D.apiKeys.allowlist = k.allowlist = next; };
     view.innerHTML =
       '<div class="page-head"><div><h1>API key</h1><p>Usá la clave secreta solo desde tu servidor. Nunca la incluyas en una app o en el navegador.</p></div>' +
-      '<div class="page-actions"><a class="btn btn-ghost btn-sm" href="../docs/">Ver documentación</a></div></div>' +
+      '<div class="page-actions">' + picker + '<a class="btn btn-ghost btn-sm" href="../docs/">Ver documentación</a></div></div>' +
       '<section class="sheet"><dl class="api-meta"><div><dt>Clave secreta</dt><dd>' + (k.hint ? "Activa" : "Sin generar") + "</dd></div><div><dt>Creada</dt><dd>" + (k.createdAt ? dateLong(k.createdAt) : "—") + "</dd></div><div><dt>Último uso</dt><dd>" + (k.lastUsed ? whenShort(k.lastUsed) : "Sin uso") + "</dd></div></dl></section>" +
       '<section class="sheet"><div class="sheet-head"><h2>Claves de producción</h2></div>' +
       '<div class="key-row"><div><h3>Clave pública</h3><p>Identifica tu comercio en el checkout.</p></div><div class="key-box"><code data-pk>' + esc(k.publishable) + '</code><button class="copy-btn" type="button" data-copy-key="pk" aria-label="Copiar clave pública">' + ICON.copy + "</button></div><span></span></div>" +
@@ -1370,12 +1486,13 @@
       $("[data-roll-label]").textContent = k.hint ? "Regenerar" : "Generar clave";
     };
     drawKey();
+    bindStorePicker(views.api);
     $$("[data-copy-key]").forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copyKey === "pk" ? k.publishable : k.secret, b.dataset.copyKey === "pk" ? "Clave pública" : "Clave secreta"); }); });
     const roll = async function () {
-      const r = await attempt(function () { return window.PN_API.rotateKey(); });
+      const r = await attempt(function () { return window.PN_API.rotateKey(viewStore); });
       if (!r.ok) return;
       k.secret = r.value; k.hint = r.value.slice(0, 11) + "…" + r.value.slice(-4); k.createdAt = new Date().toISOString(); k.lastUsed = null;
-      views.api(); toast("Clave secreta generada. Copiala ahora.");
+      saveKey(); views.api(); toast("Clave secreta generada. Copiala ahora.");
     };
     $("[data-roll]").addEventListener("click", function () {
       if (!k.hint) { roll(); return; }
@@ -1387,7 +1504,7 @@
         b.addEventListener("click", async function () {
           const next = k.allowlist.filter(function (x) { return x !== b.dataset.rmIp; });
           const r = await attempt(function () { return window.PN_API.allowlist(next); }, "IP quitada");
-          if (r.ok) { k.allowlist = next; drawIps(); }
+          if (r.ok) { saveList(next); drawIps(); }
         });
       });
     };
@@ -1398,15 +1515,18 @@
       const next = k.allowlist.concat(ip);
       const r = await submitting(form, function () { return window.PN_API.allowlist(next); }, "IP agregada");
       if (!r.ok) return;
-      k.allowlist = next; form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps();
+      saveList(next); form.reset(); form.querySelector(".field").classList.remove("is-valid"); drawIps();
     });
   };
 
   /* ---------- Webhook ---------- */
   views.webhook = function () {
-    const w = D.webhook;
+    const picker = storePicker();
+    const store = viewStore && extras().find(function (s) { return s.id === viewStore; });
+    const w = store ? store.webhook : D.webhook;
+    const deliveries = D.deliveries.filter(function (d) { return d.storeId === viewStore; });
     view.innerHTML =
-      '<div class="page-head"><div><h1>Webhook</h1><p>Recibí en tu servidor cada cambio de estado de tus órdenes.</p></div></div>' +
+      '<div class="page-head"><div><h1>Webhook</h1><p>Recibí en tu servidor cada cambio de estado de tus órdenes.</p></div>' + (picker ? '<div class="page-actions">' + picker + "</div>" : "") + "</div>" +
       '<section class="sheet"><form novalidate data-wh-form data-group="events"><div class="sheet-body"><div class="form-grid">' +
       field({ name: "url", label: "URL de destino", type: "url", value: w.url, rules: "https", full: true, placeholder: "https://", hint: "Debe responder 2xx en menos de 10 segundos." }) +
       '<div class="field full"><label for="f-whsecret">Secreto de firma</label><div class="input-group"><input class="input has-btn mono" id="f-whsecret" readonly value=""><button class="addon-btn" type="button" data-wh-reveal>Mostrar</button><button class="addon-btn" type="button" data-wh-copy>Copiar</button></div><span class="hint">Usalo para validar el encabezado Paynext-Signature.</span></div>' +
@@ -1417,6 +1537,7 @@
       '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>' +
       '<section class="sheet"><div class="sheet-head"><h2>Entregas recientes</h2><span class="muted" style="font-size:13px" data-wh-rate></span></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Evento</th><th>Orden</th><th>Fecha</th><th>Respuesta</th><th class="r">Duración</th><th class="r">Intentos</th></tr></thead><tbody data-wh-rows></tbody></table></div></section>';
+    bindStorePicker(views.webhook);
     let shown = false;
     const secretInput = $("#f-whsecret");
     const mask = function () {
@@ -1427,16 +1548,16 @@
     mask();
     $("[data-wh-reveal]").addEventListener("click", function () { shown = !shown; mask(); });
     $("[data-wh-copy]").addEventListener("click", function () { copy(w.secret, "Secreto"); });
-    const ok = D.deliveries.filter(function (d) { return d.code >= 200 && d.code < 300 && d.attempts === 1; }).length;
-    $("[data-wh-rate]").textContent = D.deliveries.length ? Math.round(ok / D.deliveries.length * 100) + " % entregados al primer intento" : "";
-    $("[data-wh-rows]").innerHTML = D.deliveries.length ? D.deliveries.map(function (d) {
+    const ok = deliveries.filter(function (d) { return d.code >= 200 && d.code < 300 && d.attempts === 1; }).length;
+    $("[data-wh-rate]").textContent = deliveries.length ? Math.round(ok / deliveries.length * 100) + " % entregados al primer intento" : "";
+    $("[data-wh-rows]").innerHTML = deliveries.length ? deliveries.map(function (d) {
       const good = d.code >= 200 && d.code < 300;
       return '<tr><td data-m="full"><span class="mono">' + esc(d.event) + '</span></td><td data-m="hide">' + esc(d.order) + "</td><td>" + whenShort(d.at) + "</td>" +
         '<td data-m="end"><span class="code-pill ' + (good ? "ok" : "bad") + '">' + (d.code || "—") + (d.code === 408 ? " Timeout" : "") + '</span></td><td class="r num" data-m="hide">' + (d.ms >= 10000 ? "10 s" : d.ms + " ms") + '</td><td class="r num" data-m="hide">' + d.attempts + "</td></tr>";
     }).join("") : '<tr><td colspan="6"><div class="empty-block"><strong>Sin entregas todavía</strong><p>Cuando una orden cambie de estado y tu webhook esté activo, cada envío queda registrado acá.</p></div></td></tr>';
     bindForm($("[data-wh-form]"), async function (fd, form) {
       const next = { url: fd.get("url").trim(), events: fd.getAll("events"), active: !!fd.get("active") };
-      const r = await submitting(form, function () { return window.PN_API.webhook(next); }, "Webhook guardado");
+      const r = await submitting(form, function () { return window.PN_API.webhook(next, store ? store.id : null); }, "Webhook guardado");
       if (r.ok) { Object.assign(w, r.value); mask(); }
     });
   };
@@ -1601,6 +1722,7 @@
 
   /* ---------- Configuración ---------- */
   views.configuracion = function () {
+    const all = multi() ? "todos los comercios" : "";
     const s = D.settings;
     const paused = D.merchant.status === "paused";
     const sw = function (name, on, label) { return '<label class="switch"><input type="checkbox" name="' + name + '"' + (on ? " checked" : "") + ' aria-label="' + label + '"><span></span></label>'; };
@@ -1619,7 +1741,7 @@
       '<div><div><h3>Zona horaria</h3></div><div class="ctrl">' + field({ name: "timezone", label: '<span class="sr-only">Zona horaria</span>', type: "select", value: s.timezone, options: [["America/Asuncion", "Asunción (GMT−3)"], ["America/Argentina/Buenos_Aires", "Buenos Aires (GMT−3)"], ["America/Sao_Paulo", "São Paulo (GMT−3)"], ["America/La_Paz", "La Paz (GMT−4)"]] }) + "</div></div>" +
       '<div><div><h3>Idioma</h3></div><div class="ctrl">' + field({ name: "language", label: '<span class="sr-only">Idioma</span>', type: "select", value: s.language, options: [["es-PY", "Español (Paraguay)"], ["pt-BR", "Português (Brasil)"], ["en", "English"]] }) + "</div></div>" +
       '</div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="reset">Descartar</button><button class="btn btn-primary btn-sm" type="submit">Guardar configuración</button></div></section></form>' +
-      '<section class="sheet danger-zone"><div class="sheet-head"><h2>' + (paused ? "Comercio pausado" : "Pausar comercio") + '</h2></div><div class="setting-rows"><div><div><h3>' + (paused ? "Volver a aceptar órdenes" : "Dejar de aceptar órdenes") + "</h3><p>" + (paused ? "Tus links de pago están como no disponibles." : "Tus links de pago y la API rechazarán órdenes nuevas. Las abiertas se siguen verificando hasta vencer.") + '</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-pause' + (paused ? "" : ' style="color:var(--bad);border-color:#F0C9C5"') + ">" + (paused ? "Reactivar comercio" : "Pausar comercio") + "</button></div></div></div></section>";
+      '<section class="sheet danger-zone"><div class="sheet-head"><h2>' + (all ? (paused ? "Cuenta pausada" : "Pausar " + all) : paused ? "Comercio pausado" : "Pausar comercio") + '</h2></div><div class="setting-rows"><div><div><h3>' + (paused ? "Volver a aceptar órdenes" : "Dejar de aceptar órdenes") + "</h3><p>" + (paused ? "Tus links de pago están como no disponibles." : "Tus links de pago y la API rechazarán órdenes nuevas. Las abiertas se siguen verificando hasta vencer.") + '</p></div><div class="ctrl"><button class="btn btn-ghost btn-sm" type="button" data-pause' + (paused ? "" : ' style="color:var(--bad);border-color:#F0C9C5"') + ">" + (all ? (paused ? "Reactivar " + all : "Pausar " + all) : paused ? "Reactivar comercio" : "Pausar comercio") + "</button></div></div></div></section>";
 
     const tol = $('[name="toleranceUSD"]');
     tol.dataset.rules = "usdtol";
@@ -1638,7 +1760,7 @@
         const r = await attempt(function () { return window.PN_API.merchant({ status: target }); }, paused ? "Comercio reactivado" : "Comercio pausado. Podés reactivarlo desde aquí.");
         if (r.ok) { D.merchant.status = target; views.configuracion(); }
       };
-      if (paused) go(); else confirmAction("Pausar " + D.merchant.tradeName, "Tus clientes verán el link como no disponible hasta que lo reactives.", "Pausar comercio", go);
+      if (paused) go(); else confirmAction("Pausar " + (all || D.merchant.tradeName), "Tus clientes verán el link como no disponible hasta que lo reactives.", "Pausar comercio", go);
     });
   };
 
@@ -1739,7 +1861,7 @@
         '<div class="drawer-section"><h3>Plan</h3>' + (pl ? '<dl class="kv">' + kv("Plan", esc(pl.name)) + kv("Precio mensual", money(pl.price, "PYG")) +
           (m.planExpiresAt ? kv("Vence", esc(new Date(m.planExpiresAt).toLocaleString("es-PY", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Asuncion" }))) : "") +
           kv("Transferencias por mes", pl.included ? nf0.format(pl.included) : "A convenir") + kv("Binance Pay por mes", pl.includedBinance ? nf0.format(pl.includedBinance) : "A convenir") +
-          kv("Espacio de comprobantes", fmtMb(pl.storageMb)) + "</dl>" : '<p class="muted">Todavía no eligió un plan.</p>') + "</div>",
+          kv("Espacio de comprobantes", fmtMb(pl.storageMb)) + kv("Comercios", pl.maxStores || "") + "</dl>" : '<p class="muted">Todavía no eligió un plan.</p>') + "</div>",
         function (body) {
           $$("[data-m-set]", body).forEach(function (b) {
             b.addEventListener("click", function () {
@@ -1861,6 +1983,7 @@
         field({ name: "priceUsd", label: "Precio en dólares (Binance Pay)", value: v.priceUsd || "", rules: "positive", addon: "US$", attrs: ' inputmode="decimal"', hint: "Vacío si no se cobra por Binance Pay." }) +
         field({ name: "included", label: "Transferencias por mes", value: v.included || "", rules: "integer", attrs: ' inputmode="numeric"', hint: "Vacío si es a convenir." }) +
         field({ name: "includedBinance", label: "Binance Pay por mes", value: v.includedBinance || "", rules: "integer", attrs: ' inputmode="numeric"' }) +
+        (D.stores ? field({ name: "maxStores", label: "Comercios por cuenta", value: v.maxStores || 1, rules: "required integer", attrs: ' inputmode="numeric"' }) : "") +
         field({ name: "storageMb", label: "Espacio para comprobantes", value: v.storageMb || "", rules: "integer", addon: "MB", attrs: ' inputmode="numeric"', hint: "Al llenarse se borran los comprobantes más viejos." }) +
         field({ name: "description", label: "Descripción corta", value: v.description, full: true, hint: "Opcional" }) +
         field({ name: "sort", label: "Orden", value: v.sort, rules: "integer", attrs: ' inputmode="numeric"' }) +
@@ -1876,7 +1999,7 @@
             });
           });
           bindForm($("[data-plan-form]", body), async function (fd, f) {
-            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), priceUsd: fd.get("priceUsd") ? Number(String(fd.get("priceUsd")).replace(",", ".")) : null, included: fd.get("included") ? Number(fd.get("included")) : null, includedBinance: fd.get("includedBinance") ? Number(fd.get("includedBinance")) : null, storageMb: fd.get("storageMb") ? Number(fd.get("storageMb")) : null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
+            const draft = { id: isNew ? null : p.id, name: fd.get("name").trim(), price: Number(fd.get("price")), priceUsd: fd.get("priceUsd") ? Number(String(fd.get("priceUsd")).replace(",", ".")) : null, included: fd.get("included") ? Number(fd.get("included")) : null, includedBinance: fd.get("includedBinance") ? Number(fd.get("includedBinance")) : null, storageMb: fd.get("storageMb") ? Number(fd.get("storageMb")) : null, maxStores: Number(fd.get("maxStores")) || null, description: fd.get("description").trim(), active: !!fd.get("active"), sort: Number(fd.get("sort") || 0) };
             const r = await submitting(f, function () { return window.PN_API.savePlan(draft); }, isNew ? "Plan creado" : "Plan actualizado");
             if (!r.ok) return;
             if (isNew) D.plans.push(r.value); else Object.assign(p, r.value);

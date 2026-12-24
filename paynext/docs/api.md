@@ -31,7 +31,9 @@ curl https://paynext.com.py/api/v1/orders \
 
 Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app móvil ni en un repositorio. La API no está pensada para llamarse desde el navegador.
 
-El límite es de 60 solicitudes por minuto por comercio.
+El límite es de 60 solicitudes por minuto por cuenta.
+
+Si tu cuenta tiene varios comercios, cada uno tiene su propia clave y su propio webhook. Una clave solo crea y consulta las órdenes y los productos de su comercio. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.
 
 En el panel, en **API key**, podés limitar la clave a las direcciones IP de tu servidor. Si la lista está vacía se aceptan solicitudes desde cualquier IP. Si tu servidor sale por IPv6, agregá también esa dirección.
 

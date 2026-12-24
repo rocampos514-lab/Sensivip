@@ -23,7 +23,12 @@ async function sha256Hex(s: string): Promise<string> {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function authenticate(req: Request): Promise<string> {
+/** Cuenta y comercio de la clave. Cada comercio ve solo sus productos y órdenes. */
+type Ctx = { id: string; store: string | null; multi: boolean };
+// deno-lint-ignore no-explicit-any
+const mine = (q: any, c: Ctx) => !c.multi ? q : c.store ? q.eq("store_id", c.store) : q.is("store_id", null);
+
+async function authenticate(req: Request): Promise<Ctx> {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m || !KEY.test(m[1])) throw new ApiError(401, "unauthorized", "Clave ausente o inválida.");
   const { data } = await db.rpc("engine_api_auth", { p_hash: "\\x" + await sha256Hex(m[1]) });
@@ -31,7 +36,8 @@ async function authenticate(req: Request): Promise<string> {
   if (data.limited) throw new ApiError(429, "rate_limited", "Demasiadas solicitudes. Límite: 60 por minuto.");
   if (!data.active) throw new ApiError(403, "merchant_inactive", "El comercio no puede operar en este momento.");
   await checkIp(req, data.merchant_id as string);
-  return data.merchant_id as string;
+  // La base informa el comercio solo cuando ya admite varios.
+  return { id: data.merchant_id as string, store: (data.store_id ?? null) as string | null, multi: "store_id" in data };
 }
 
 // Misma dirección escrita de distintas formas (IPv6) se compara igual.
@@ -154,10 +160,10 @@ async function shapeProducts(rows: Product[]) {
   });
 }
 
-async function findProduct(merchantId: string, id: unknown): Promise<Product> {
+async function findProduct(ctx: Ctx, id: unknown): Promise<Product> {
   const code = typeof id === "number" || typeof id === "string" ? String(id) : "";
   if (!PRODUCT_ID.test(code)) throw new ApiError(404, "not_found", "El producto no existe.", "product_id");
-  const { data } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("code", Number(code)).eq("active", true).maybeSingle();
+  const { data } = await mine(db.from("products").select(PRODUCT_COLS).eq("merchant_id", ctx.id).eq("code", Number(code)).eq("active", true), ctx).maybeSingle();
   if (!data) throw new ApiError(404, "not_found", "El producto no existe o está pausado.", "product_id");
   return data;
 }
@@ -173,9 +179,9 @@ function shippingData(v: unknown) {
 }
 
 /** Lo que aporta una orden de producto: precio calculado acá, nombre y entrega. */
-async function productOrder(merchantId: string, body: Record<string, unknown>, asked: unknown) {
+async function productOrder(ctx: Ctx, body: Record<string, unknown>, asked: unknown) {
   if (body.amount !== undefined) throw new ApiError(400, "invalid_request", "Con product_id no envíes amount: el precio lo calcula Paynext.", "amount");
-  const p = await findProduct(merchantId, body.product_id);
+  const p = await findProduct(ctx, body.product_id);
   const variants = variantsOf(p);
   let v: Variant | undefined;
   if (variants.length) {
@@ -214,7 +220,8 @@ async function productOrder(merchantId: string, body: Record<string, unknown>, a
   };
 }
 
-async function createOrder(merchantId: string, body: Record<string, unknown>) {
+async function createOrder(ctx: Ctx, body: Record<string, unknown>) {
+  const merchantId = ctx.id;
   const want = body.method;
   if (want !== undefined && want !== "transfer" && want !== "binance") throw new ApiError(400, "invalid_request", "method debe ser transfer o binance.", "method");
   // Si la tienda manda el método elegido por el comprador, la moneda se puede omitir.
@@ -222,7 +229,7 @@ async function createOrder(merchantId: string, body: Record<string, unknown>) {
   if (body.product_id === undefined && (body.variant_id !== undefined || body.quantity !== undefined)) {
     throw new ApiError(400, "invalid_request", "variant_id y quantity se usan junto con product_id.", "product_id");
   }
-  const item = body.product_id === undefined ? null : await productOrder(merchantId, body, asked);
+  const item = body.product_id === undefined ? null : await productOrder(ctx, body, asked);
   const currency = item ? item.currency : asked;
   if (currency !== "PYG" && currency !== "USD") throw new ApiError(400, "invalid_request", "currency debe ser PYG o USD.", "currency");
   const amount = item ? item.amount : typeof body.amount === "string" && /^\d+(\.\d{1,2})?$/.test(body.amount) ? Number(body.amount) : body.amount;
@@ -264,6 +271,7 @@ async function createOrder(merchantId: string, body: Record<string, unknown>) {
     p_merchant: merchantId, p_method: method, p_amount: amount, p_currency: currency,
     p_product_name: item ? item.name : reference ? `Pedido ${reference}` : "Pago", p_customer_name: cname, p_customer_email: cemail,
     ...(item ? { p_product: item.id, p_qty: item.qty } : {}),
+    ...(ctx.store ? { p_store: ctx.store } : {}),
   });
   if (error) {
     const code = /quota_exceeded|method_unavailable|merchant_inactive/.exec(error.message)?.[0];
@@ -291,26 +299,26 @@ async function createOrder(merchantId: string, body: Record<string, unknown>) {
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/(functions\/v1\/)?api/, "").replace(/\/+$/, "");
-  const merchantId = await authenticate(req);
+  const ctx = await authenticate(req);
 
   if (path === "/v1/products" && req.method === "GET") {
-    const { data, error } = await db.from("products").select(PRODUCT_COLS).eq("merchant_id", merchantId).eq("active", true).order("created_at", { ascending: false }).limit(200);
+    const { data, error } = await mine(db.from("products").select(PRODUCT_COLS).eq("merchant_id", ctx.id).eq("active", true), ctx).order("created_at", { ascending: false }).limit(200);
     if (error) throw new ApiError(500, "server_error", "Error interno. Intentá de nuevo.");
     return json(200, { data: await shapeProducts(data ?? []) });
   }
   const prod = /^\/v1\/products\/([^/]+)$/.exec(path);
-  if (prod && req.method === "GET") return json(200, (await shapeProducts([await findProduct(merchantId, prod[1])]))[0]);
+  if (prod && req.method === "GET") return json(200, (await shapeProducts([await findProduct(ctx, prod[1])]))[0]);
   if (path === "/v1/orders" && req.method === "POST") {
     const raw = await req.text();
     if (raw.length > 8000) throw new ApiError(400, "invalid_request", "El cuerpo es demasiado grande.");
     let body: unknown;
     try { body = JSON.parse(raw); } catch { throw new ApiError(400, "invalid_request", "El cuerpo debe ser JSON válido."); }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_request", "El cuerpo debe ser un objeto JSON.");
-    return json(201, await createOrder(merchantId, body as Record<string, unknown>));
+    return json(201, await createOrder(ctx, body as Record<string, unknown>));
   }
   if (path === "/v1/orders" && req.method === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 20));
-    let q = db.from("orders").select(COLS).eq("merchant_id", merchantId).order("created_at", { ascending: false }).limit(limit);
+    let q = mine(db.from("orders").select(COLS).eq("merchant_id", ctx.id), ctx).order("created_at", { ascending: false }).limit(limit);
     const st = url.searchParams.get("status");
     if (st && ["pending", "review", "verified", "rejected", "expired"].includes(st)) q = q.eq("status", st);
     const ref = url.searchParams.get("reference");
@@ -322,7 +330,7 @@ async function handle(req: Request): Promise<Response> {
   if (one && req.method === "GET") {
     const id = ORDER_ID.exec(one[1]);
     if (!id) throw new ApiError(404, "not_found", "La orden no existe.");
-    const { data: o } = await db.from("orders").select(COLS).eq("merchant_id", merchantId).eq("number", Number(id[1])).maybeSingle();
+    const { data: o } = await mine(db.from("orders").select(COLS).eq("merchant_id", ctx.id).eq("number", Number(id[1])), ctx).maybeSingle();
     if (!o) throw new ApiError(404, "not_found", "La orden no existe.");
     return json(200, shape(o));
   }
