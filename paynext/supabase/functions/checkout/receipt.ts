@@ -31,6 +31,7 @@ export function buildPrompt(): string {
     "Extrae por separado al PAGADOR (quien envía el dinero) y al DESTINATARIO (quien lo recibe): nunca mezcles sus datos.",
     "Pistas de rótulos: Origen, De, Enviado por, Cuenta debitada y Titular (junto a la cuenta debitada) son del PAGADOR; Destino, Para, Enviado a, A la cuenta de, Beneficiario y Cuenta acreditada son del DESTINATARIO.",
     "Del pagador: nombre completo tal como se imprime y, abajo, el identificador de su cuenta de origen.",
+    "Copia los nombres letra por letra, exactamente como están impresos. No corrijas la ortografía ni cambies un apellido poco común por otro parecido.",
     "Del destinatario: banco o institución que recibe (destination_entity), nombre del titular (destination_name) y cuenta visible (destination_account_visible, conservando asteriscos de enmascaramiento si aparecen).",
     ID_INSTRUCTION,
     "Extrae también el monto tal como aparece, la referencia o número de operación, la fecha/hora tal como se imprime y el estado visible del comprobante. Solo describe palabras visibles como exitoso, pendiente o rechazado.",
