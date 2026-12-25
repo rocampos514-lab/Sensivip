@@ -29,7 +29,7 @@ begin
   -- Un comprador que repite la orden antes de que llegue el aviso no debe frenar su pago:
   -- si todas las coincidencias son suyas, se aprueba solo la última que envió.
   if cardinality(full_o) > 1 then
-    select count(distinct row(lower(btrim(coalesce(c.customer_email, ''))), c.payer_identifier, c.entity_id, c.store_id, c.plan_id, c.payer_merchant_id, c.credit_qty)::text)
+    select count(distinct row(lower(btrim(coalesce(c.customer_email, ''))), private.norm(c.customer_name), c.payer_identifier, c.entity_id, c.store_id, c.plan_id, c.payer_merchant_id, c.credit_qty)::text)
       into buyers from public.orders c where c.id = any (full_o);
     if buyers = 1 then
       select k.i into best from generate_subscripts(full_o, 1) k(i)
