@@ -105,17 +105,61 @@
     return [["main", D.merchant.tradeName]].concat(extras().map(function (s) { return [s.id, s.name]; }));
   }
   const storeValue = function (v) { return !v || v === "main" ? null : v; };
-  // Selector del comercio que se está viendo en API key y Webhook.
-  let viewStore = null;
-  function storePicker() {
-    if (!multi()) { viewStore = null; return ""; }
-    if (viewStore && !extras().some(function (s) { return s.id === viewStore; })) viewStore = null;
-    return '<div class="field-inline"><label class="sr-only" for="v-store">Comercio</label><select id="v-store" data-view-store>' +
-      storeOptions().map(function (o) { return '<option value="' + esc(o[0]) + '"' + (storeValue(o[0]) === viewStore ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select></div>";
+  // Comercio elegido en el menú (null es el primero). El panel muestra solo lo suyo; el plan,
+  // las cuentas de cobro y la clave de API son de toda la cuenta.
+  let active = null;
+  try { active = localStorage.getItem("pn_store") || null; } catch (e) { /* sin almacenamiento */ }
+  function activeId() {
+    if (active && !extras().some(function (s) { return s.id === active; })) active = null;
+    return active;
   }
-  function bindStorePicker(redraw) {
-    const sel = $("[data-view-store]");
-    if (sel) sel.addEventListener("change", function () { viewStore = storeValue(sel.value); redraw(); });
+  const inStore = function (list) {
+    if (!multi()) return list;
+    const id = activeId();
+    return list.filter(function (x) { return x.storeId === id; });
+  };
+  const myOrders = function () { return inStore(D.orders); };
+  const myDaily = function () { return multi() ? window.PN_API.buildDaily(myOrders(), new Date(D.today)) : D.daily; };
+  const viewOrders = function () { return other ? other.orders : myOrders(); };
+
+  function renderStoreChip() {
+    const box = $("[data-store-chip]"), id = activeId();
+    const s = id && extras().find(function (x) { return x.id === id; });
+    const name = storeName(id), logo = s ? s.logoUrl : D.merchant.logoUrl;
+    const code = s ? (s.commerceId ? "ID " + s.commerceId : "") : D.merchant.merchantId;
+    const several = multi();
+    const mark = function (n, url) { return url ? '<img src="' + esc(url) + '" alt="">' : esc((n.charAt(0) || "P").toUpperCase()); };
+    box.innerHTML = '<span class="merchant-avatar" aria-hidden="true">' + mark(name, logo) + '</span><span class="merchant-text"><strong>' + esc(name) + '</strong><small class="mono">' + esc(code) + "</small></span>" +
+      (several ? '<button class="merchant-switch" type="button" data-switch aria-label="Cambiar de comercio" title="Cambiar de comercio"' + (extras().length > 1 ? ' aria-expanded="false"' : "") + '><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7H5l3.5-3.5M4 13h11l-3.5 3.5"/></svg></button>' : "") +
+      (extras().length > 1 ? '<ul class="merchant-menu" data-store-menu hidden>' + [{ id: null, name: D.merchant.tradeName, logoUrl: D.merchant.logoUrl }].concat(extras()).map(function (c) {
+        return '<li><button type="button" data-pick="' + esc(c.id || "main") + '"' + (c.id === id ? ' aria-current="true"' : "") + '><span class="merchant-avatar" aria-hidden="true">' + mark(c.name, c.logoUrl) + "</span><span>" + esc(c.name) + "</span></button></li>";
+      }).join("") + "</ul>" : "");
+    const btn = $("[data-switch]", box);
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      // Con dos comercios cambia de una; con tres se elige de la lista.
+      if (extras().length === 1) { switchStore(activeId() ? null : extras()[0].id); return; }
+      const menu = $("[data-store-menu]", box);
+      menu.hidden = !menu.hidden;
+      btn.setAttribute("aria-expanded", !menu.hidden);
+    });
+    $$("[data-pick]", box).forEach(function (b) { b.addEventListener("click", function () { switchStore(storeValue(b.dataset.pick)); }); });
+  }
+  function setStore(id) {
+    active = id;
+    try { if (id) localStorage.setItem("pn_store", id); else localStorage.removeItem("pn_store"); } catch (e) { /* sin almacenamiento */ }
+    orderTab = "all"; orderPage = 0;
+    renderStoreChip(); updateBadges();
+  }
+  function switchStore(id) {
+    setStore(id);
+    closeDrawer();
+    route();
+    toast("Estás viendo " + storeName(id));
+  }
+  // Si una orden buscada o avisada es de otro comercio, se cambia a ese antes de abrirla.
+  function showOrder(o) {
+    if (multi() && o.storeId !== activeId()) setStore(o.storeId);
   }
 
   /* ================= Operaciones con el servidor ================= */
@@ -405,7 +449,7 @@
   function mountChart(host, opts) { chartHosts.push({ host: host, opts: opts }); barChart(host, opts); }
 
   /* ================= Cálculos ================= */
-  function rangeDays(n) { return D.daily.slice(-n); }
+  function rangeDays(n) { return myDaily().slice(-n); }
   function sumDays(days) {
     return days.reduce(function (a, d) {
       a.tCount += d.transfer.count; a.bCount += d.binance.count; a.pyg += d.transfer.pyg; a.usd += d.binance.usd;
@@ -415,7 +459,7 @@
   function monthToDate(offsetMonths) {
     const ref = new Date(Date.UTC(NOWL.getUTCFullYear(), NOWL.getUTCMonth() - offsetMonths, 1));
     const lastDay = NOWL.getUTCDate();
-    return D.daily.filter(function (d) {
+    return myDaily().filter(function (d) {
       const dt = toLocal(d.date);
       return dt.getUTCFullYear() === ref.getUTCFullYear() && dt.getUTCMonth() === ref.getUTCMonth() && dt.getUTCDate() <= lastDay;
     });
@@ -427,11 +471,11 @@
     return '<span class="delta ' + cls + '">' + (p >= 0 ? "+" : "−") + Math.abs(p).toFixed(1).replace(".", ",") + " %</span>";
   }
   function avgVerify(method) {
-    const list = D.orders.filter(function (o) { return o.verifySeconds && (!method || o.method === method); });
+    const list = myOrders().filter(function (o) { return o.verifySeconds && (!method || o.method === method); });
     if (!list.length) return 0;
     return Math.round(list.reduce(function (a, o) { return a + o.verifySeconds; }, 0) / list.length);
   }
-  function pendingCount() { return D.orders.filter(function (o) { return o.status === "pending" || o.status === "review"; }).length; }
+  function pendingCount() { return myOrders().filter(function (o) { return o.status === "pending" || o.status === "review"; }).length; }
   function updateBadges() { $("[data-pending-count]").textContent = pendingCount() || ""; }
 
   /* ================= Vistas ================= */
@@ -450,13 +494,13 @@
     const total = cur.tCount + cur.bCount;
     const pct = function (n) { return total ? n / total * 100 : 0; };
     const rate = cur.created ? total / cur.created * 100 : 0;
-    const review = D.orders.filter(function (o) { return o.status === "review"; });
+    const review = myOrders().filter(function (o) { return o.status === "review"; });
     const avg = avgVerify();
     const avgBits = [];
     if (avgVerify("binance")) avgBits.push("Binance Pay " + secs(avgVerify("binance")));
     if (avgVerify("transfer")) avgBits.push("Transferencia " + secs(avgVerify("transfer")));
     const vs = function (c, p) { return p ? delta(c, p) + " frente a " + prevName : "Sin cobros en " + prevName; };
-    const hook = D.webhook.saved ? D.deliveries.filter(function (d) { return d.code < 200 || d.code >= 300; }).length : null;
+    const hook = activeWebhook().saved ? inStore(D.deliveries).filter(function (d) { return d.code < 200 || d.code >= 300; }).length : null;
 
     view.innerHTML =
       '<div class="page-head"><div><h1>' + hello + ", " + esc(D.user.name.split(" ")[0]) + "</h1>" +
@@ -484,7 +528,7 @@
 
       '<div class="split"><section class="sheet"><div class="sheet-head"><h2>Últimas órdenes</h2><a class="btn-text" href="#/ordenes">Ver todas</a></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Orden</th><th>Cliente</th><th>Método</th><th class="r">Monto</th><th>Estado</th></tr></thead><tbody>' +
-      (D.orders.length ? D.orders.slice(0, 7).map(function (o) {
+      (myOrders().length ? myOrders().slice(0, 7).map(function (o) {
         return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.customer || "—") + '</td><td data-m="hide">' + methodTag(o.method) + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
       }).join("") : '<tr><td colspan="5"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Cada pago que inicie un cliente desde un link o por la API aparece acá con su estado.</p><a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a></div></td></tr>') +
@@ -530,11 +574,11 @@
   let statsRange = 30;
   views.estadisticas = function () {
     const days = rangeDays(statsRange);
-    const prevDays = D.daily.slice(-statsRange * 2, -statsRange);
+    const prevDays = myDaily().slice(-statsRange * 2, -statsRange);
     const s = sumDays(days), p = sumDays(prevDays);
     const verified = s.tCount + s.bCount;
     const from = days[0].date;
-    const inRange = D.orders.filter(function (o) { return toLocal(o.createdAt).toISOString().slice(0, 10) >= from; });
+    const inRange = myOrders().filter(function (o) { return toLocal(o.createdAt).toISOString().slice(0, 10) >= from; });
     const detected = inRange.filter(function (o) { return o.status === "verified" || o.status === "review" || o.status === "rejected"; }).length;
     const expired = inRange.filter(function (o) { return o.status === "expired"; }).length;
     const conv = s.created ? verified / s.created * 100 : 0;
@@ -629,6 +673,7 @@
 
     renderAccounts();
     bindStores();
+    renderStoreChip();
     $("[data-add-account]").addEventListener("click", openAccountForm);
   };
 
@@ -683,7 +728,7 @@
             const r = await attempt(function () { return window.PN_API.deleteStore(s.id); }, "Comercio eliminado", { "23503": "Tiene productos, links u órdenes. Pausalo en lugar de eliminarlo." });
             if (!r.ok) return;
             D.stores = extras().filter(function (x) { return x.id !== s.id; });
-            closeDrawer(); views.comercio();
+            updateBadges(); closeDrawer(); views.comercio();
           });
         });
         bindForm($("[data-store-form]", body), async function (fd, form) {
@@ -812,16 +857,16 @@
 
   /* ---------- Mis productos ---------- */
   views.productos = function () {
-    const none = !D.products.length;
+    const mine = inStore(D.products), none = !mine.length;
     view.innerHTML =
-      '<div class="page-head"><div><h1>Mis productos</h1><p>' + (none ? "Tu catálogo está vacío" : D.products.length + (D.products.length === 1 ? " producto" : " productos") + " · " + D.products.filter(function (p) { return p.active; }).length + " a la venta") + "</p></div>" +
+      '<div class="page-head"><div><h1>Mis productos</h1><p>' + (none ? "Tu catálogo está vacío" : mine.length + (mine.length === 1 ? " producto" : " productos") + " · " + mine.filter(function (p) { return p.active; }).length + " a la venta") + "</p></div>" +
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-new-product>' + ICON.plus + "Nuevo producto</button></div></div>" +
       '<section class="sheet">' + (none ? "" : '<div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="p-q">Buscar producto</label><input id="p-q" type="search" placeholder="Nombre o SKU" data-p-q></div>' +
       '<div class="field-inline"><label class="sr-only" for="p-f">Estado</label><select id="p-f" data-p-f><option value="">Todos</option><option value="on">A la venta</option><option value="off">Pausados</option><option value="low">Stock bajo</option></select></div></div>') +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Producto</th><th class="r">Precio</th><th class="r">Stock</th><th class="r">Vendidos</th><th>A la venta</th><th></th></tr></thead><tbody data-p-rows></tbody></table></div></section>';
     const draw = function () {
       const q = none ? "" : $("[data-p-q]").value.trim().toLowerCase(), f = none ? "" : $("[data-p-f]").value;
-      const list = D.products.filter(function (p) {
+      const list = inStore(D.products).filter(function (p) {
         if (q && (p.name + " " + p.sku).toLowerCase().indexOf(q) < 0) return false;
         if (f === "on" && !p.active) return false;
         if (f === "off" && p.active) return false;
@@ -831,7 +876,7 @@
       $("[data-p-rows]").innerHTML = list.length ? list.map(function (p) {
         const n = p.deliveryType === "license" ? p.licenses.length : p.stock;
         const st = n == null ? '<span class="muted">Sin control</span>' : n === 0 ? '<span class="stock-out">Sin stock</span>' : n <= 10 ? '<span class="stock-low">' + n + " u.</span>" : n + " u.";
-        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + (multi() ? "<small>" + esc(storeName(p.storeId)) + "</small>" : "") + "</div></div></td>" +
+        return '<tr><td data-m="full"><div class="prod-name"><span class="prod-thumb">' + esc(initials(p.name)) + '</span><div class="cell-2"><strong>' + esc(p.name) + "</strong>" + (p.sku ? '<small class="mono">' + esc(p.sku) + "</small>" : "") + "</div></div></td>" +
           '<td class="amount">' + (p.variants.length ? '<span class="muted" style="font-weight:400;font-size:12.5px">Desde </span>' : "") + moneyHTML(p.price, p.currency) + '</td><td class="r num" data-m="end">' + st + '</td><td class="r num" data-m="hide">' + p.sold + "</td>" +
           '<td><label class="switch"><input type="checkbox" data-toggle-product="' + p.id + '"' + (p.active ? " checked" : "") + ' aria-label="' + esc(p.name) + ' a la venta"><span></span></label></td>' +
           '<td class="r" data-m="end"><button class="btn-text" type="button" data-edit-product="' + p.id + '">Editar</button></td></tr>';
@@ -902,7 +947,7 @@
       '<form novalidate data-prod-form><div class="form-grid">' +
       (isNew || !p.code ? "" : idLine("product_id", p.code)) +
       (!multi() ? "" : isNew
-        ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un comercio"]].concat(storeOptions()) })
+        ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: activeId() || "main", options: storeOptions() })
         : '<div class="field full"><span class="label">Comercio</span><p class="fixed-value">' + esc(storeName(p.storeId)) + "</p></div>") +
       field({ name: "name", label: "Nombre", value: base.name, rules: "required", full: true }) +
       field({ name: "sku", label: "SKU", value: base.sku, rules: "sku", hint: "Opcional", attrs: ' style="text-transform:uppercase"' }) +
@@ -1005,7 +1050,7 @@
           }
           const r = await submitting(form, function () { return window.PN_API.saveProduct(draft); }, isNew ? "Producto creado" : "Producto actualizado", { "23505": "Ya tenés un producto con ese SKU." });
           if (!r.ok) return;
-          if (isNew) D.products.unshift(r.value); else Object.assign(p, r.value);
+          if (isNew) { D.products.unshift(r.value); if (multi() && r.value.storeId !== activeId()) setStore(r.value.storeId); } else Object.assign(p, r.value);
           closeDrawer(); views.productos();
         });
       });
@@ -1071,7 +1116,7 @@
       '<div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-toggle-create aria-expanded="' + open + '">' + ICON.plus + "Crear link</button></div></div>" +
       '<section class="sheet" data-create' + (open ? "" : " hidden") + '><div class="link-create"><form novalidate data-link-form>' +
       '<div class="form-grid">' +
-      (multi() ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: "", options: [["", "Elegí un comercio"]].concat(storeOptions()) }) : "") +
+      (multi() ? field({ name: "store", label: "Comercio", type: "select", full: true, rules: "required", value: activeId() || "main", options: storeOptions() }) : "") +
       field({ name: "title", label: "Concepto", rules: "required", full: true, placeholder: "Ej.: Parlante Ñandutí · color arena" }) +
       '<div class="field" data-amount-kind><span class="label">Monto</span><div class="seg" role="group" aria-label="Tipo de monto"><button type="button" data-amount-mode="fixed" aria-pressed="true">Fijo</button><button type="button" data-amount-mode="open" aria-pressed="false">Lo define el cliente</button></div></div>' +
       '<div class="field" data-amount-field><label for="f-lamount">Importe</label><div class="input-group"><select class="select addon-select" name="currency" aria-label="Moneda"><option value="PYG">Gs.</option><option value="USD">US$</option></select><input class="input" id="f-lamount" name="amount" inputmode="decimal" data-rules="required positive" placeholder="0"></div><span class="err" role="alert"></span></div>' +
@@ -1235,8 +1280,11 @@
       const r = await submitting(form, function () { return window.PN_API.addLink(link); }, null, { "23505": "Ya tenés un link con esa dirección." });
       if (!r.ok) return;
       D.links.unshift(r.value);
+      const elsewhere = multi() && r.value.storeId !== activeId();
       form.reset(); slugTouched = false; if (multi()) applyStore(); applyDelivery(); setOpen(false); history.replaceState(null, "", "#/links");
-      drawLinks(); openShare(r.value);
+      // El link nuevo se muestra en su comercio.
+      if (elsewhere) { setStore(r.value.storeId); route(); } else drawLinks();
+      openShare(r.value);
     });
   };
   function productOption(p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " · " + productLabel(p) + " · " + deliveryName(p.deliveryType)) + "</option>"; }
@@ -1247,12 +1295,12 @@
     return from + (l.choice ? moneyHTML(v.amount, "PYG") + '<br><span class="muted" style="font-weight:400;font-size:12.5px">' + money(v.usd, "USD") + "</span>" : moneyHTML(v.amount, l.currency));
   }
   function drawLinks() {
-    $("[data-link-rows]").innerHTML = D.links.length ? D.links.map(function (l) {
+    $("[data-link-rows]").innerHTML = inStore(D.links).length ? inStore(D.links).map(function (l) {
       const url = D.linkUrl(l.slug).replace(/^https?:\/\//, "");
       const expired = l.expires && new Date(l.expires + "T23:59:59-03:00") < NOW;
       const full = l.limit && l.uses >= l.limit;
       const usage = l.limit ? '<div class="usage"><span class="num">' + l.uses + " / " + l.limit + '</span><span class="usage-bar"><span style="width:' + Math.min(100, l.uses / l.limit * 100) + '%"></span></span></div>' : '<span class="num">' + l.uses + "</span>";
-      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong>' + (multi() ? "<small>" + esc(storeName(l.storeId)) + "</small>" : "") + (l.delivery !== "none" ? "<small>" + esc(linkDelivery(l)) + "</small>" : "") + '<span class="link-url">' + esc(url) +
+      return '<tr><td data-m="full"><div class="cell-2"><strong>' + esc(l.title) + '</strong>' + (l.delivery !== "none" ? "<small>" + esc(linkDelivery(l)) + "</small>" : "") + '<span class="link-url">' + esc(url) +
         '<button class="copy-btn" type="button" data-copy="' + esc(D.linkUrl(l.slug)) + '" aria-label="Copiar link">' + ICON.copy + "</button></span></div></td>" +
         '<td class="amount">' + amountCell(l) + "</td>" +
         '<td data-m="hide">' + l.methods.map(function (m) { return m === "binance" ? '<span class="method binance">Binance</span>' : '<span class="method">Transf.</span>'; }).join(" &nbsp;") + "</td>" +
@@ -1292,7 +1340,7 @@
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Hora</th><th>Concepto</th><th>Destino</th><th>Referencia</th><th class="r">Monto</th><th class="r">Comisión</th></tr></thead><tbody data-m-rows></tbody></table></div>' +
       '<div class="table-foot" data-m-foot></div></section>';
     let rows = [];
-    const anyVerified = src().orders.some(function (o) { return o.status === "verified"; });
+    const anyVerified = viewOrders().some(function (o) { return o.status === "verified"; });
     const dest = function (o) {
       if (o.method === "binance") return src().channels.binance ? "Binance Pay · " + src().channels.binance.payId.slice(-4) : "Binance Pay";
       const acc = src().channels.bank.find(function (a) { return a.currency === o.currency; }) || src().channels.bank[0];
@@ -1300,7 +1348,7 @@
     };
     const draw = function () {
       const q = $("[data-m-q]").value.trim().toLowerCase(), m = $("[data-m-m]").value, c = $("[data-m-c]").value;
-      rows = src().orders.filter(function (o) {
+      rows = viewOrders().filter(function (o) {
         if (o.status !== "verified") return false;
         if (m && o.method !== m) return false;
         if (c && o.currency !== c) return false;
@@ -1355,7 +1403,7 @@
       '<div class="page-head"><div><h1>Órdenes</h1><p>Cada orden se cierra sola cuando el pago coincide en monto y referencia.</p></div></div>' +
       '<section class="sheet"><div class="tabs" role="tablist" aria-label="Estado de la orden">' +
       tabs.map(function (t) {
-        const c = t[0] === "all" ? src().orders.length : src().orders.filter(function (o) { return o.status === t[0]; }).length;
+        const c = t[0] === "all" ? viewOrders().length : viewOrders().filter(function (o) { return o.status === t[0]; }).length;
         return '<button role="tab" type="button" data-tab="' + t[0] + '" aria-selected="' + (orderTab === t[0]) + '">' + t[1] + '<span class="count">' + c + "</span></button>";
       }).join("") + "</div>" +
       '<div class="toolbar"><div class="field-inline">' + ICON.search + '<label class="sr-only" for="o-q">Buscar orden</label><input id="o-q" type="search" placeholder="Orden, cliente o referencia" value="' + esc(q0) + '" data-o-q></div>' +
@@ -1365,7 +1413,7 @@
     const PER = 12;
     const draw = function () {
       const q = $("[data-o-q]").value.trim().toLowerCase(), m = $("[data-o-m]").value;
-      const list = src().orders.filter(function (o) {
+      const list = viewOrders().filter(function (o) {
         if (orderTab !== "all" && o.status !== orderTab) return false;
         if (m && o.method !== m) return false;
         if (q && (o.id + " " + o.customer + " " + o.reference + " " + (o.merchantRef || "") + " " + o.email).toLowerCase().indexOf(q) < 0) return false;
@@ -1375,11 +1423,11 @@
       orderPage = Math.min(orderPage, pages - 1);
       const slice = list.slice(orderPage * PER, orderPage * PER + PER);
       $("[data-o-rows]").innerHTML = slice.length ? slice.map(function (o) {
-        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small>" + (srcMulti() ? "<small>" + esc(srcStoreName(o.storeId)) + "</small>" : "") + "</div></td>" +
+        return '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td><div class="cell-2"><strong>' + o.id + "</strong><small>" + whenShort(o.createdAt) + "</small>" + (other && srcMulti() ? "<small>" + esc(srcStoreName(o.storeId)) + "</small>" : "") + "</div></td>" +
           '<td data-m="hide"><div class="cell-2"><span>' + esc(o.customer) + "</span><small>" + esc(o.email) + "</small></div></td>" +
           '<td data-m="hide">' + esc(o.product) + (o.qty > 1 ? ' <span class="muted">× ' + o.qty + "</span>" : "") + "</td>" +
           '<td data-m="hide">' + methodTag(o.method) + (o.reference ? '<div class="muted" style="font-size:12.5px;margin-top:3px">' + (o.method === "binance" ? "Order ID " : "Op. ") + '<span class="code-pill">' + esc(o.reference) + "</span></div>" : "") + '</td><td class="amount" data-m="end">' + moneyHTML(o.amount, o.currency) + "</td><td>" + statusPill(o.status) + "</td></tr>";
-      }).join("") : (src().orders.length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p>' + (other ? "" : '<a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a>') + '</div></td></tr>');
+      }).join("") : (viewOrders().length ? '<tr><td colspan="6"><div class="empty"><strong>No hay órdenes</strong>Cambiá el filtro o la búsqueda.</div></td></tr>' : '<tr><td colspan="6"><div class="empty-block"><strong>Todavía no hay órdenes</strong><p>Las órdenes que se creen desde tus links de pago o por la API se listan acá con su estado.</p>' + (other ? "" : '<a class="btn btn-primary btn-sm" href="#/links?nuevo=1">Crear un link de pago</a>') + '</div></td></tr>');
       $("[data-o-count]").textContent = list.length ? (orderPage * PER + 1) + "–" + Math.min(list.length, orderPage * PER + PER) + " de " + list.length + " órdenes" : "0 órdenes";
       $("[data-prev]").disabled = orderPage === 0;
       $("[data-next]").disabled = orderPage >= pages - 1;
@@ -1474,10 +1522,10 @@
   /* ---------- API key ---------- */
   function copyId(id) { return '<button class="copy-btn" type="button" data-copy-id="' + esc(id) + '" aria-label="Copiar ID de comercio">' + ICON.copy + "</button>"; }
   function commerceIds() {
-    const list = [{ name: D.merchant.tradeName, commerceId: D.merchant.commerceId }].concat(extras()).filter(function (c) { return c.commerceId; });
-    if (!list.length) return "";
+    const id = activeId(), c = id ? extras().find(function (x) { return x.id === id; }) : D.merchant;
+    if (!c.commerceId) return "";
     return '<section class="sheet"><div class="sheet-head"><h2>ID de comercio<span class="sub">commerce_id en cada petición</span></h2></div>' +
-      list.map(function (c) { return '<div class="key-row"><div><h3>' + esc(c.name) + '</h3></div><div class="key-box"><code>' + esc(c.commerceId) + "</code>" + copyId(c.commerceId) + "</div><span></span></div>"; }).join("") + "</section>";
+      '<div class="key-row"><div><h3>' + esc(storeName(id)) + "</h3>" + (multi() ? "<p>La clave secreta es la misma para todos tus comercios.</p>" : "") + '</div><div class="key-box"><code>' + esc(c.commerceId) + "</code>" + copyId(c.commerceId) + "</div><span></span></div></section>";
   }
   views.api = function () {
     const k = D.apiKeys;
@@ -1534,13 +1582,16 @@
   };
 
   /* ---------- Webhook ---------- */
+  function activeWebhook() {
+    const id = activeId(), s = id && extras().find(function (x) { return x.id === id; });
+    return s ? s.webhook : D.webhook;
+  }
   views.webhook = function () {
-    const picker = storePicker();
-    const store = viewStore && extras().find(function (s) { return s.id === viewStore; });
-    const w = store ? store.webhook : D.webhook;
-    const deliveries = D.deliveries.filter(function (d) { return d.storeId === viewStore; });
+    const store = activeId() && extras().find(function (s) { return s.id === activeId(); });
+    const w = activeWebhook();
+    const deliveries = inStore(D.deliveries);
     view.innerHTML =
-      '<div class="page-head"><div><h1>Webhook</h1><p>Recibí en tu servidor cada cambio de estado de tus órdenes.</p></div>' + (picker ? '<div class="page-actions">' + picker + "</div>" : "") + "</div>" +
+      '<div class="page-head"><div><h1>Webhook</h1><p>' + (multi() ? "Avisos de las órdenes de " + esc(storeName(activeId())) + "." : "Recibí en tu servidor cada cambio de estado de tus órdenes.") + "</p></div></div>" +
       '<section class="sheet"><form novalidate data-wh-form data-group="events"><div class="sheet-body"><div class="form-grid">' +
       field({ name: "url", label: "URL de destino", type: "url", value: w.url, rules: "https", full: true, placeholder: "https://", hint: "Debe responder 2xx en menos de 10 segundos." }) +
       '<div class="field full"><label for="f-whsecret">Secreto de firma</label><div class="input-group"><input class="input has-btn mono" id="f-whsecret" readonly value=""><button class="addon-btn" type="button" data-wh-reveal>Mostrar</button><button class="addon-btn" type="button" data-wh-copy>Copiar</button></div><span class="hint">Usalo para validar el encabezado Paynext-Signature.</span></div>' +
@@ -1551,7 +1602,6 @@
       '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar</button></div></form></section>' +
       '<section class="sheet"><div class="sheet-head"><h2>Entregas recientes</h2><span class="muted" style="font-size:13px" data-wh-rate></span></div>' +
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Evento</th><th>Orden</th><th>Fecha</th><th>Respuesta</th><th class="r">Duración</th><th class="r">Intentos</th></tr></thead><tbody data-wh-rows></tbody></table></div></section>';
-    bindStorePicker(views.webhook);
     let shown = false;
     const secretInput = $("#f-whsecret");
     const mask = function () {
@@ -2452,6 +2502,7 @@
     e.preventDefault();
     const q = $("#q").value.trim();
     const exact = D.orders.find(function (o) { return o.id.toLowerCase() === q.toLowerCase() || o.reference === q; });
+    if (exact) showOrder(exact);
     orderTab = "all"; orderPage = 0;
     location.hash = "#/ordenes" + (q ? "?q=" + encodeURIComponent(q) : "");
     if (exact) setTimeout(function () { openOrder(exact.id); }, 60);
@@ -2504,7 +2555,12 @@
       const all = $("[data-bell-all]", pop);
       if (all) all.addEventListener("click", function () { mark(null); });
       $$("[data-n]", pop).forEach(function (b) {
-        b.addEventListener("click", function () { mark([Number(b.dataset.n)]); setOpen(false); if (ROUTE[b.dataset.k]) location.hash = ROUTE[b.dataset.k]; });
+        b.addEventListener("click", function () {
+          mark([Number(b.dataset.n)]); setOpen(false);
+          const num = /ORD-\d+/.exec(b.textContent), o = num && D.orders.find(function (x) { return x.id === num[0]; });
+          if (o && ROUTE[b.dataset.k] === "#/ordenes") { showOrder(o); setTimeout(function () { openOrder(o.id); }, 60); }
+          if (ROUTE[b.dataset.k]) location.hash = ROUTE[b.dataset.k];
+        });
       });
     };
     const mark = function (ids) {
@@ -2521,6 +2577,7 @@
     load(); setInterval(function () { if (!document.hidden) load(); }, 30000);
   })();
   bindText();
+  renderStoreChip();
   updateBadges();
   route();
 })();

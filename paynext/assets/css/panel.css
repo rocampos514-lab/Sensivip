@@ -85,6 +85,16 @@ svg { flex: none; }
 .merchant-text { display: flex; flex-direction: column; min-width: 0; }
 .merchant-text strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .merchant-text small { color: var(--ink-3); font-size: 11px; }
+.merchant-chip { position: relative; }
+.merchant-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.merchant-switch { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-left: auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--ink-2); cursor: pointer; }
+.merchant-switch:hover { color: var(--blue); border-color: var(--blue); }
+.merchant-switch svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.merchant-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); box-shadow: 0 10px 28px rgba(12, 22, 56, .12); }
+.merchant-menu[hidden] { display: none; }
+.merchant-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.merchant-menu button:hover, .merchant-menu button[aria-current] { background: var(--paper); }
+.merchant-menu button[aria-current] { font-weight: 600; }
 .side-nav { flex: 1; }
 .side-group { margin: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
 .side-nav a { display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: var(--ink-2); font-weight: 500; font-size: 14.5px; position: relative; }
