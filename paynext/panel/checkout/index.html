@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pagar · Paynext</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#F7F8FB">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="preload" href="../../assets/fonts/outfit-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/css/panel.css">
+<link rel="stylesheet" href="../../assets/css/checkout.css">
+</head>
+<body class="co-body">
+<div class="co is-loading">
+  <aside class="co-summary" aria-label="Resumen de la orden">
+    <div class="co-merchant">
+      <span class="co-merchant-mark" data-merchant-initial aria-hidden="true"></span>
+      <div>
+        <strong data-merchant-name></strong>
+        <small class="mono" data-order-ref></small>
+      </div>
+      <span class="co-expiry" data-timer-wrap>Expira en <strong class="num" data-timer>30:00</strong></span>
+    </div>
+
+    <div class="co-total">
+      <span class="muted">Total a pagar</span>
+      <div class="co-amount" data-total></div>
+      <div class="co-amount-alt muted" data-total-alt hidden></div>
+    </div>
+
+    <details class="co-items" open>
+      <summary><span>Detalle de la orden</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg></summary>
+      <ul data-items></ul>
+    </details>
+
+
+  </aside>
+
+  <main class="co-main" id="main">
+    <ol class="co-progress" aria-label="Pasos del pago" data-progress>
+      <li data-p="email">Correo</li>
+      <li data-p="method">Método</li>
+      <li data-p="pay">Pago</li>
+      <li data-p="verify">Verificación</li>
+    </ol>
+
+    <div class="co-stage" data-stage aria-live="polite">
+      <div class="co-loading" role="status">
+        <span class="co-loading-mark" aria-hidden="true"><img src="../../assets/img/logo-mark.svg" alt="" width="22" height="26"></span>
+        <p>Preparando tu pago</p>
+        <small>Un momento, estamos conectando con el comercio.</small>
+      </div>
+    </div>
+
+    <footer class="co-foot">
+      <button class="co-leave" type="button" data-leave>Volver al comercio</button>
+      <a class="co-powered" href="../../" aria-label="Powered by Paynext">
+        <span>powered by</span>
+        <img src="../../assets/img/logo-mark.svg" alt="" width="10" height="12">
+        <strong>paynext</strong>
+      </a>
+    </footer>
+  </main>
+</div>
+
+<div class="modal" data-leave-modal hidden>
+  <div class="modal-scrim" data-leave-close></div>
+  <section class="modal-panel" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text">
+    <h2 id="leave-title">¿Salir del pago?</h2>
+    <p id="leave-text">La orden se cancela. Si ya transferiste, quedate: verificamos el pago en unos segundos.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost btn-sm" type="button" data-leave-close>Seguir pagando</button>
+      <button class="btn btn-danger btn-sm" type="button" data-leave-confirm>Cancelar orden</button>
+    </div>
+  </section>
+</div>
+
+<div class="toast-region" aria-live="polite" data-toasts></div>
+
+<script src="../../assets/js/config.js"></script>
+<script src="../../assets/js/checkout.js"></script>
+</body>
+</html>
