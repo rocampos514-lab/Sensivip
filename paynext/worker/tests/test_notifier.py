@@ -1,6 +1,8 @@
+import http.client
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -48,6 +50,15 @@ class NotifierTest(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][0], "555")
         self.assertIn("555", sent[0][1])
+
+    def test_corte_de_red_no_detiene_los_avisos(self):
+        for err in (TimeoutError(), ConnectionResetError(), http.client.RemoteDisconnected()):
+            with mock.patch("urllib.request.urlopen", side_effect=err):
+                with self.assertRaises(notifier.TelegramError):
+                    notifier.send_message("T", "1", "a")
+                with self.assertRaises(notifier.TelegramError):
+                    notifier.send_photo("T", "1", b"x", "a")
+                self.assertEqual(notifier.answer_commands("T", 5), 5)
 
 
 if __name__ == "__main__":

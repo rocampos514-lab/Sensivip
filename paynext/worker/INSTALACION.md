@@ -15,7 +15,7 @@ sudo chown -R paynext:paynext /opt/paynext
 ```bash
 cd /opt/paynext/worker && python3 -m unittest discover -s tests
 ```
-Debe terminar con `OK` y 25 pruebas.
+Debe terminar con `OK`.
 
 ## 3. Cargar la clave de servicio
 En Supabase: Project Settings → API Keys → **service_role** (la secreta). Es una clave con acceso total a la base: se pone solo en este archivo.

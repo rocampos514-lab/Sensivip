@@ -1,6 +1,7 @@
 """Envío de avisos a Telegram. El token del bot vive solo en el entorno del worker."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import urllib.error
@@ -29,6 +30,8 @@ def send_message(token: str, chat_id: str, text: str, timeout: int = 15) -> None
         raise TelegramError(f"{e.code} {desc}"[:180]) from None
     except urllib.error.URLError as e:
         raise TelegramError(str(e.reason)[:180]) from None
+    except (OSError, http.client.HTTPException) as e:  # corte o espera agotada al leer la respuesta
+        raise TelegramError(type(e).__name__) from None
 
 
 def send_photo(token: str, chat_id: str, image: bytes, caption: str, timeout: int = 30) -> None:
@@ -50,6 +53,8 @@ def send_photo(token: str, chat_id: str, image: bytes, caption: str, timeout: in
         raise TelegramError(f"{e.code} {desc}"[:180]) from None
     except urllib.error.URLError as e:
         raise TelegramError(str(e.reason)[:180]) from None
+    except (OSError, http.client.HTTPException) as e:  # corte o espera agotada al leer la respuesta
+        raise TelegramError(type(e).__name__) from None
 
 
 def flush(store, token: str, sender=send_message, photo_sender=send_photo) -> int:
@@ -79,7 +84,7 @@ def answer_commands(token: str, offset: int, sender=send_message, fetch=None) ->
             updates = json.loads(urllib.request.urlopen(req, timeout=15).read()).get("result", [])
         else:
             updates = fetch(offset)
-    except (urllib.error.URLError, ValueError):
+    except (OSError, http.client.HTTPException, ValueError):
         return offset
     for u in updates:
         offset = max(offset, u["update_id"] + 1)

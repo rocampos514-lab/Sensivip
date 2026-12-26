@@ -75,6 +75,8 @@ def notify_loop(store: Store, token: str, done: threading.Event):
                 last_purge = time.monotonic()
         except StoreError as e:
             log.warning("avisos: %s", e)
+        except Exception:  # el hilo no puede morir: sin él no sale ningún aviso
+            log.exception("avisos: error inesperado")
         done.wait(4)
 
 
@@ -85,6 +87,8 @@ def webhook_loop(store: Store, done: threading.Event):
             webhooks.flush(store)
         except StoreError as e:
             log.warning("webhooks: %s", e)
+        except Exception:
+            log.exception("webhooks: error inesperado")
         done.wait(3)
 
 

@@ -1,6 +1,7 @@
 """Acceso del worker a Supabase por REST con la clave de servicio (solo en el VPS, nunca en el repositorio)."""
 from __future__ import annotations
 
+import http.client
 import json
 from datetime import datetime, timezone
 import urllib.error
@@ -37,6 +38,8 @@ class Store:
             raise StoreError(f"{method} {path.split('?')[0]} -> {e.code}") from None
         except urllib.error.URLError as e:
             raise StoreError(f"{method} {path.split('?')[0]} -> {e.reason}") from None
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise StoreError(f"{method} {path.split('?')[0]} -> {type(e).__name__}") from None
 
     def list_mailboxes(self) -> list[dict]:
         """Comercios activos con su Gmail conectado y no marcado como fallido."""
@@ -101,7 +104,7 @@ class Store:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return resp.read()
-        except (urllib.error.URLError, TimeoutError):
+        except (OSError, http.client.HTTPException):
             return None
 
     def expire_orders(self) -> int:
