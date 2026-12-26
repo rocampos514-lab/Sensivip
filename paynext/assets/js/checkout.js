@@ -430,7 +430,7 @@
     return api({ action: "view", token: orderToken }).then(function (r) { O = Object.assign(O, r.order); route(); }, function () { /* se reintenta */ });
   }
   function route() {
-    if (O.status === "verified") { stopPoll(); if (steps.finish && $("[data-checks]")) steps.finish(); else steps.done(); }
+    if (O.status === "verified" || O.debt) { stopPoll(); if (steps.finish && $("[data-checks]")) steps.finish(); else steps.done(); }
     else if (O.status === "review") { stopPoll(); steps.finish = null; steps.review(); }
     else if (O.status === "expired" || O.status === "rejected") { if (waitId) return; stopPoll(); expired(); }
   }
@@ -616,7 +616,22 @@
     return "";
   }
 
+  // El pago se verificó, pero cubrió lo que el comprador debía: no hay entrega.
+  steps.debt = function () {
+    clearInterval(timerId);
+    keepAddress();
+    const shop = $("[data-merchant-name]").textContent, owed = Number(O.debt.amount), extra = total - owed;
+    const phone = String(O.debt.whatsapp || "").replace(/\D/g, "");
+    const text = encodeURIComponent("Hola, pagué la orden " + O.number + " y se aplicó a mi deuda.");
+    render("done",
+      '<div class="co-done"><h1>Tenés una deuda con ' + esc(shop) + '</h1><p class="lede">Debías <strong>' + money(owed, O.currency) + "</strong>. Tu pago de " + money(total, O.currency) + " se aplicó a esa deuda, por eso este pedido no se entrega.</p>" +
+      (extra > 0 ? '<p class="lede">Pagaste ' + money(extra, O.currency) + " de más. Escribile a " + esc(shop) + " para que te lo devuelva.</p>" : "") +
+      (phone ? '<div class="co-actions"><a class="btn btn-primary" href="https://wa.me/' + phone + "?text=" + text + '" target="_blank" rel="noopener">Escribir por WhatsApp</a></div><p class="co-fine">+' + phone + "</p>" : '<p class="lede">Comunicate con ' + esc(shop) + " para cualquier consulta.</p>") +
+      backToShop("rejected", !phone) + '<p class="co-fine" style="margin-top:20px">Orden ' + esc(O.number) + "</p></div>");
+  };
+
   steps.done = function () {
+    if (O.debt) { steps.debt(); return; }
     clearInterval(timerId);
     keepAddress();
     const now = new Date();

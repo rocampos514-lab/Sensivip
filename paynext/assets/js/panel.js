@@ -1340,7 +1340,7 @@
       '<div class="table-scroll"><table class="table stack"><thead><tr><th>Hora</th><th>Concepto</th><th>Destino</th><th>Referencia</th><th class="r">Monto</th><th class="r">Comisión</th></tr></thead><tbody data-m-rows></tbody></table></div>' +
       '<div class="table-foot" data-m-foot></div></section>';
     let rows = [];
-    const anyVerified = viewOrders().some(function (o) { return o.status === "verified"; });
+    const anyVerified = viewOrders().some(function (o) { return o.status === "verified" || o.debtAmount != null; });
     const dest = function (o) {
       if (o.method === "binance") return src().channels.binance ? "Binance Pay · " + src().channels.binance.payId.slice(-4) : "Binance Pay";
       const acc = src().channels.bank.find(function (a) { return a.currency === o.currency; }) || src().channels.bank[0];
@@ -1349,7 +1349,8 @@
     const draw = function () {
       const q = $("[data-m-q]").value.trim().toLowerCase(), m = $("[data-m-m]").value, c = $("[data-m-c]").value;
       rows = viewOrders().filter(function (o) {
-        if (o.status !== "verified") return false;
+        // Un cobro de deuda sale como orden rechazada, pero el dinero sí entró.
+        if (o.status !== "verified" && o.debtAmount == null) return false;
         if (m && o.method !== m) return false;
         if (c && o.currency !== c) return false;
         if (q && (o.id + " " + o.customer + " " + o.reference).toLowerCase().indexOf(q) < 0) return false;
@@ -1366,7 +1367,7 @@
         const day = dayLabel(o.createdAt);
         if (day !== lastDay) { html += '<tr class="day-row"><td colspan="6">' + day + "</td></tr>"; lastDay = day; }
         html += '<tr class="is-link" data-open-order="' + o.id + '" tabindex="0"><td class="num" data-m="hide">' + time(o.createdAt) + "</td>" +
-          '<td><div class="cell-2"><strong>' + esc(o.customer || o.id) + "</strong><small>" + o.id + (o.product ? " · " + esc(o.product) : "") + "</small></div></td>" +
+          '<td><div class="cell-2"><strong>' + esc(o.customer || o.id) + "</strong><small>" + o.id + (o.debtAmount != null ? " · Cobro de deuda" : o.product ? " · " + esc(o.product) : "") + "</small></div></td>" +
           '<td data-m="hide">' + methodTag(o.method) + '<div class="muted" style="font-size:12.5px">' + esc(dest(o)) + "</div></td>" +
           '<td data-m="hide"><span class="code-pill">' + esc(o.reference || "—") + "</span></td>" +
           '<td class="amount credit" data-m="end">+' + moneyHTML(o.amount, o.currency) + "</td>" +
@@ -1390,6 +1391,107 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
       toast(rows.length + " movimientos exportados");
+    });
+    draw();
+  };
+
+  /* ---------- Deudas ---------- */
+  // Un número paraguayo escrito como 0981… se guarda con el código de país, listo para wa.me.
+  function waNumber(v) {
+    let d = String(v || "").replace(/\D/g, "");
+    if (d.indexOf("00") === 0) d = d.slice(2);
+    if (d.charAt(0) === "0") d = "595" + d.slice(1);
+    else if (d.length === 9 && d.charAt(0) === "9") d = "595" + d;
+    return d.length >= 8 && d.length <= 15 ? d : "";
+  }
+  views.deudas = function () {
+    const head = '<div class="page-head"><div><h1>Deudas</h1><p>' + (multi() ? "Lo que les deben a " + esc(storeName(activeId())) + ". " : "") + "Se cobra solo cuando el cliente vuelve a pagar.</p></div></div>";
+    if (!D.debts) {
+      view.innerHTML = head + '<section class="sheet"><div class="empty-block"><strong>No pudimos cargar las deudas</strong><p>Recargá la página en unos segundos.</p></div></section>';
+      return;
+    }
+    const id = activeId(), commerce = id ? extras().find(function (s) { return s.id === id; }) : D.merchant;
+    const mine = function () { return inStore(D.debts); };
+    const usd = D.merchant.acceptsBinance;
+    let editing = null;
+    view.innerHTML = head +
+      '<section class="sheet"><div class="sheet-head"><h2>Cómo funciona</h2></div><ol class="debt-rules">' +
+      "<li><strong>Anotás la deuda</strong> con el correo que el cliente usa para comprar.</li>" +
+      "<li><strong>Si paga menos que la deuda</strong>, la orden se aprueba como siempre y la deuda sigue pendiente.</li>" +
+      "<li><strong>Si paga lo mismo o más</strong>, ese dinero cubre la deuda. No entregues el pedido: tu tienda recibe el pago como rechazado.</li>" +
+      "<li><strong>Recién con el pago verificado</strong> el cliente ve cuánto debía y tu WhatsApp. Si pagó de más, le devolvés la diferencia.</li>" +
+      "</ol></section>" +
+
+      '<section class="sheet"><div class="sheet-head"><h2>WhatsApp para el cliente</h2></div><form novalidate data-wa-form><div class="sheet-body"><div class="form-grid">' +
+      field({ name: "whatsapp", label: "Número", type: "tel", value: commerce.whatsapp ? "+" + commerce.whatsapp : "", full: true, placeholder: "0981 123 456", attrs: ' inputmode="tel" autocomplete="off"', hint: "Es el contacto que ve el cliente con deuda." }) +
+      '</div></div><div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Guardar número</button></div></form></section>' +
+
+      '<section class="sheet" data-debt-sheet><div class="sheet-head"><h2 data-debt-title>Anotar una deuda</h2></div><form novalidate data-debt-form><div class="sheet-body"><div class="form-grid">' +
+      field({ name: "email", label: "Correo del cliente", type: "email", rules: "required email", full: true, attrs: ' autocomplete="off" autocapitalize="off"' }) +
+      field({ name: "amount", label: "Cuánto debe", rules: "required integer positive", addon: "Gs.", attrs: ' inputmode="numeric"' }) +
+      (usd ? field({ name: "amountUsd", label: "Monto en US$", rules: "positive", addon: "US$", attrs: ' inputmode="decimal"', hint: "Opcional. Sin esto, los pagos por Binance Pay se aprueban normal." }) : "") +
+      field({ name: "note", label: "Nota interna", full: true, attrs: ' maxlength="200" autocomplete="off"', hint: "Opcional. El cliente no la ve." }) +
+      '</div></div><div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-debt-cancel hidden>Cancelar</button><button class="btn btn-primary btn-sm" type="submit" data-debt-save>Anotar deuda</button></div></form></section>' +
+
+      '<section class="sheet"><div class="table-scroll"><table class="table stack"><thead><tr><th>Cliente</th><th class="r">Deuda</th><th>Estado</th><th></th></tr></thead><tbody data-debt-rows></tbody></table></div></section>';
+
+    const form = $("[data-debt-form]"), el = form.elements;
+    const reset = function () {
+      editing = null; form.reset(); el.email.readOnly = false;
+      $$(".field", form).forEach(function (f) { f.classList.remove("is-invalid", "is-valid"); });
+      $("[data-debt-title]").textContent = "Anotar una deuda"; $("[data-debt-save]").textContent = "Anotar deuda"; $("[data-debt-cancel]").hidden = true;
+    };
+    const draw = function () {
+      const list = mine().slice().sort(function (a, b) { return (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0); });
+      $("[data-debt-rows]").innerHTML = list.length ? list.map(function (d) {
+        const extra = d.paidAt && d.paidCurrency && d.paidAmount != null ? d.paidAmount - (d.paidCurrency === "USD" ? d.amountUsd : d.amount) : 0;
+        return '<tr><td><div class="cell-2"><strong>' + esc(d.email) + "</strong><small>" + esc(d.note || "Anotada el " + dateShort(d.createdAt)) + "</small></div></td>" +
+          '<td class="amount" data-m="end">' + moneyHTML(d.amount, "PYG") + (d.amountUsd ? '<div class="muted" style="font-size:12.5px">' + money(d.amountUsd, "USD") + "</div>" : "") + "</td>" +
+          "<td>" + (d.paidAt ? '<span class="status st-ok">Cobrada</span><div class="muted" style="font-size:12.5px;margin-top:3px">' + (d.orderId ? '<button class="btn-text" type="button" data-open-order="' + d.orderId + '">' + d.orderId + "</button> · " : "") + dateShort(d.paidAt) + (extra > 0 ? "<br>Pagó " + money(extra, d.paidCurrency) + " de más" : "") + "</div>" : '<span class="status st-wait">Pendiente</span>') + "</td>" +
+          '<td class="r" data-m="end">' + (d.paidAt ? "" : '<button class="btn-text" type="button" data-debt-edit="' + d.id + '">Editar</button> <button class="btn-text danger" type="button" data-debt-del="' + d.id + '">Eliminar</button>') + "</td></tr>";
+      }).join("") : '<tr><td colspan="4"><div class="empty"><strong>Nadie te debe</strong>Las deudas que anotes aparecen acá.</div></td></tr>';
+      $$("[data-debt-edit]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          const d = D.debts.find(function (x) { return x.id === b.dataset.debtEdit; });
+          reset(); editing = d;
+          el.email.value = d.email; el.email.readOnly = true; el.amount.value = d.amount; el.note.value = d.note;
+          if (el.amountUsd) el.amountUsd.value = d.amountUsd == null ? "" : String(d.amountUsd).replace(".", ",");
+          $("[data-debt-title]").textContent = "Editar deuda"; $("[data-debt-save]").textContent = "Guardar cambios"; $("[data-debt-cancel]").hidden = false;
+          $("[data-debt-sheet]").scrollIntoView({ behavior: "smooth", block: "start" }); el.amount.focus({ preventScroll: true });
+        });
+      });
+      $$("[data-debt-del]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          const d = D.debts.find(function (x) { return x.id === b.dataset.debtDel; });
+          confirmAction("Eliminar deuda", d.email + " deja de figurar como deudor y sus próximos pagos se aprueban normal.", "Eliminar", async function () {
+            const r = await attempt(function () { return window.PN_API.deleteDebt(d.id); }, "Deuda eliminada", { "PGRST116": "Esa deuda ya se cobró. Recargá la página." });
+            if (!r.ok) return;
+            D.debts = D.debts.filter(function (x) { return x.id !== d.id; });
+            if (editing === d) reset();
+            draw();
+          });
+        });
+      });
+    };
+    $("[data-debt-cancel]").addEventListener("click", reset);
+    const waForm = $("[data-wa-form]");
+    bindForm(waForm, async function (fd) {
+      const phone = waNumber(fd.get("whatsapp"));
+      if (!phone) { toast("Ingresá el número completo, por ejemplo 0981 123 456", true); return; }
+      const r = await submitting(waForm, function () { return window.PN_API.saveWhatsapp(id, phone); }, "Número guardado");
+      if (!r.ok) return;
+      commerce.whatsapp = phone; waForm.elements.whatsapp.value = "+" + phone;
+    });
+    bindForm(form, async function (fd) {
+      if (!commerce.whatsapp) { toast("Primero guardá tu número de WhatsApp", true); waForm.elements.whatsapp.focus(); return; }
+      const usdText = String(fd.get("amountUsd") || "").replace(",", ".").trim();
+      const draft = { storeId: id, email: fd.get("email").trim().toLowerCase(), amount: Number(fd.get("amount")), amountUsd: usdText ? Number(usdText) : (usd ? null : editing ? editing.amountUsd : null), note: fd.get("note").trim() };
+      const old = editing;
+      const r = await submitting(form, function () { return old ? window.PN_API.saveDebt(old.id, draft) : window.PN_API.addDebt(draft); }, old ? "Deuda actualizada" : "Deuda anotada",
+        { "23505": "Ese correo ya tiene una deuda pendiente. Editala desde la lista.", "PGRST116": "Esa deuda ya se cobró. Recargá la página." });
+      if (!r.ok) return;
+      if (old) D.debts = D.debts.map(function (x) { return x.id === old.id ? r.value : x; }); else D.debts.unshift(r.value);
+      reset(); draw();
     });
     draw();
   };
@@ -1502,6 +1604,9 @@
           const r = await attempt(function () { return window.PN_API.resolveOrder(o.uuid, decision); }, okMsg);
           if (!r.ok) return;
           await refreshOrders(true);
+          // Si el pago aprobado cubrió una deuda, la orden queda rechazada: no hay que entregar nada.
+          const now = D.orders.find(function (x) { return x.uuid === o.uuid; });
+          if (decision === "approve" && now && now.debtAmount != null) toast("El pago cubrió una deuda. No entregues el pedido.");
           closeDrawer(); route();
         };
         if (approve) approve.addEventListener("click", function () { approve.disabled = true; decide("approve", o.id + " aprobada"); });
@@ -2464,7 +2569,7 @@
   };
 
   /* ================= Enrutado ================= */
-  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admComercio: "Comercios", admUsuarios: "Usuarios", admReembolsos: "Reembolsos", admEntidades: "Entidades de origen", admPlanes: "Planes" };
+  const TITLES = { dashboard: "Dashboard", estadisticas: "Estadísticas", comercio: "Mi comercio", productos: "Mis productos", links: "Links de pago", movimientos: "Movimientos", ordenes: "Órdenes", deudas: "Deudas", api: "API key", webhook: "Webhook", notificaciones: "Notificaciones", uso: "Uso", cuenta: "Mi cuenta", configuracion: "Configuración", admComercios: "Comercios", admComercio: "Comercios", admUsuarios: "Usuarios", admReembolsos: "Reembolsos", admEntidades: "Entidades de origen", admPlanes: "Planes" };
   let currentName = null;
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");

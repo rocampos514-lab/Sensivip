@@ -668,3 +668,11 @@ svg { flex: none; }
 .refund-none { margin: 0; font-size: 14px; }
 .split + .sheet { margin-top: 20px; }
 .adm-fee { display: block; font-weight: 400; font-size: 12.5px; color: var(--ink-3); }
+
+/* ---------- Deudas ---------- */
+.debt-rules { margin: 0; padding: 4px 20px; list-style: none; counter-reset: rule; }
+.debt-rules li { counter-increment: rule; position: relative; padding: 13px 0 13px 34px; color: var(--ink-2); font-size: 14px; }
+.debt-rules li + li { border-top: 1px solid var(--line-soft); }
+.debt-rules li::before { content: counter(rule); position: absolute; left: 0; top: 13px; width: 22px; font-weight: 600; color: var(--blue); font-variant-numeric: tabular-nums; }
+.debt-rules strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 720px) { .debt-rules { padding-left: 16px; padding-right: 16px; } }

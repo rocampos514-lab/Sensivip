@@ -59,7 +59,7 @@
     return {
       id: m.id, slug: m.slug, publicKey: m.public_key, commerceId: m.commerce_code || null, merchantId: m.commerce_code ? "ID " + m.commerce_code : "mch_" + m.id.replace(/-/g, "").slice(0, 10),
       tradeName: m.trade_name, legalName: m.legal_name, ruc: m.ruc, category: m.category, city: m.city, address: m.address,
-      email: m.email, phone: m.phone, website: m.website, defaultCurrency: m.default_currency, status: m.status,
+      email: m.email, phone: m.phone, website: m.website, whatsapp: m.whatsapp || "", defaultCurrency: m.default_currency, status: m.status,
       createdAt: m.created_at,
       accountStatus: m.account_status, onboardingStep: m.onboarding_step, planId: m.plan_id, credits: m.credits || 0, nextPlanId: m.next_plan_id || null, nextPlanFrom: m.next_plan_from || null,
       // Solo existe cuando la base ya permite configurar todos los comercios igual.
@@ -71,8 +71,11 @@
   }
   function logoUrl(path) { return path ? window.PN_CONFIG.supabaseUrl + "/storage/v1/object/public/logos/" + path : null; }
   function mapStore(s) {
-    return { id: s.id, commerceId: s.commerce_code || null, name: s.name, website: s.website || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), category: s.category, active: s.active, createdAt: s.created_at,
+    return { id: s.id, commerceId: s.commerce_code || null, name: s.name, website: s.website || "", whatsapp: s.whatsapp || "", logoPath: s.logo_path, logoUrl: logoUrl(s.logo_path), category: s.category, active: s.active, createdAt: s.created_at,
       webhook: { url: s.webhook_url || "", secret: s.webhook_url ? s.webhook_secret : null, events: s.webhook_events, active: s.webhook_active, saved: !!s.webhook_url } };
+  }
+  function mapDebt(d) {
+    return { id: d.id, storeId: d.store_id || null, email: d.email, amount: Number(d.amount), amountUsd: d.amount_usd == null ? null : Number(d.amount_usd), note: d.note || "", createdAt: d.created_at, paidAt: d.paid_at, orderId: d.orders ? "ORD-" + d.orders.number : null, paidAmount: d.paid_amount == null ? null : Number(d.paid_amount), paidCurrency: d.paid_currency };
   }
   function mapKey(k) { return { hint: k.hint, createdAt: k.created_at, lastUsed: k.last_used_at || null }; }
   function mapOrder(o) {
@@ -83,7 +86,7 @@
       product: o.product_name, productId: o.product_id, qty: o.qty, amount: Number(o.amount), currency: o.currency,
       method: o.method, status: o.status, reference: o.reference, merchantRef: o.merchant_reference || "", fromBank: o.from_bank, verifySeconds: verifySeconds,
       link: o.link_id, detectedAt: o.detected_at, verifiedAt: o.verified_at, expiresAt: o.expires_at,
-      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, delivery: o.delivery || null, shipping: o.shipping || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
+      reviewReason: o.review_reason, rejectReason: o.reject_reason, receiptPath: o.receipt_path || null, debtAmount: o.debt_amount == null ? null : Number(o.debt_amount), delivery: o.delivery || null, shipping: o.shipping || null, origin: o.origin || "link", fee: o.fee == null ? null : Number(o.fee)
     };
   }
   function mapProduct(p, sold) {
@@ -147,7 +150,8 @@
       db.from("plans").select("*").order("sort").order("price_pyg"),
       db.from("bank_entities").select("*").order("sort").order("name"),
       db.from("merchant_credentials").select("kind, hint, status, status_detail, checked_at").eq("merchant_id", mid),
-      db.from("stores").select("*").eq("merchant_id", mid).order("created_at").order("id")
+      db.from("stores").select("*").eq("merchant_id", mid).order("created_at").order("id"),
+      db.from("debts").select("*, orders(number)").eq("merchant_id", mid).order("created_at", { ascending: false }).limit(500)
     ]);
     res.slice(0, 10).forEach(function (r) { fail(r.error); });
     const bank = res[0].data, binance = res[1].data, products = res[2].data, links = res[3].data;
@@ -196,6 +200,8 @@
       entities: entities,
       // Comercios además del primero. Si la base todavía no los admite, queda nulo y no se muestran.
       stores: res[11].error ? null : res[11].data.map(mapStore),
+      // Si la base todavía no tiene deudas, queda nulo.
+      debts: res[12].error ? null : res[12].data.map(mapDebt),
       platform: !!merchantRow.is_platform,
       credentials: credMap(res[10].error ? [] : res[10].data),
       products: products.map(function (p) { return Object.assign(mapProduct(p, soldBy[p.id]), { licenses: freeBy[p.id] || [], used: usedBy[p.id] || 0 }); }),
@@ -455,6 +461,17 @@
       if (s.category) row.category = s.category;
       return mapStore(await ok(db.from("stores").update(row).eq("id", id).select().single()));
     },
+    async saveWhatsapp(storeId, phone) {
+      const q = storeId ? db.from("stores").update({ whatsapp: phone }).eq("id", storeId) : db.from("merchants").update({ whatsapp: phone }).eq("id", mid());
+      await ok(q.select("id").single());
+    },
+    async addDebt(d) {
+      return mapDebt(await ok(db.from("debts").insert({ merchant_id: mid(), store_id: d.storeId, email: d.email, amount: d.amount, amount_usd: d.amountUsd, note: d.note }).select("*, orders(number)").single()));
+    },
+    async saveDebt(id, d) {
+      return mapDebt(await ok(db.from("debts").update({ amount: d.amount, amount_usd: d.amountUsd, note: d.note }).eq("id", id).select("*, orders(number)").single()));
+    },
+    async deleteDebt(id) { await ok(db.from("debts").delete().eq("id", id).select("id").single()); },
     async deleteStore(id) { await ok(db.from("stores").delete().eq("id", id)); },
     async submitActivation() { await ok(db.rpc("submit_for_activation")); },
 
