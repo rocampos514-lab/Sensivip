@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 202 247" role="img" aria-label="Paynext">
+  <defs>
+    <mask id="pn-cut" maskUnits="userSpaceOnUse" x="-10" y="-10" width="230" height="270">
+      <rect x="-10" y="-10" width="230" height="270" fill="#fff"/>
+      <path d="M-10 62H92V40L156 92L92 144V122H42Q0 122 0 164H-10Z" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <path mask="url(#pn-cut)" fill="#024BE5" d="M0 0H110A92 92 0 0 1 110 184H62V232Q62 247 47 247H0Z"/>
+</svg>

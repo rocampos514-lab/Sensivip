@@ -1,0 +1,30 @@
+/* Términos y privacidad */
+.legal-bar { border-bottom: 1px solid var(--line); }
+.legal-bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.legal { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 0 clamp(32px, 6vw, 88px); padding-top: 56px; padding-bottom: 96px; align-items: start; }
+.legal-head { grid-column: 1 / -1; padding-bottom: 32px; margin-bottom: 40px; border-bottom: 2px solid var(--ink); }
+.legal-head h1 { font-size: clamp(32px, 4.6vw, 52px); letter-spacing: -0.03em; }
+.legal-head p { margin-top: 12px; color: var(--ink-2); }
+.legal-head .legal-date { font-size: 14px; color: var(--ink-3); }
+.legal-index { position: sticky; top: 24px; font-size: 15px; }
+.legal-index ol { list-style: none; }
+.legal-index a { display: block; padding: 7px 0; color: var(--ink-2); text-decoration: none; line-height: 1.35; }
+.legal-index a:hover { color: var(--blue); }
+.legal-body { max-width: 68ch; counter-reset: legal; overflow-wrap: anywhere; }
+.legal-body section { counter-increment: legal; scroll-margin-top: 24px; }
+.legal-body section + section { margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--line); }
+.legal-body h2 { font-size: 24px; margin-bottom: 14px; }
+.legal-body h2::before { content: counter(legal) ". "; color: var(--blue); }
+.legal-body p, .legal-body ul, .legal-body dl { color: var(--ink-2); }
+.legal-body p + p, .legal-body p + ul, .legal-body ul + p, .legal-body p + dl { margin-top: 14px; }
+.legal-body ul { padding-left: 20px; }
+.legal-body li + li { margin-top: 8px; }
+.legal-body a { color: var(--blue); }
+.legal-body strong, .legal-body dt { color: var(--ink); font-weight: 600; }
+.legal-body dl div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.legal-body .legal-example { margin: 14px 0; padding: 16px 20px; background: var(--blue-tint); border-radius: var(--radius); color: var(--ink); }
+@media (max-width: 860px) {
+  .legal { grid-template-columns: 1fr; padding-top: 32px; }
+  .legal-index { position: static; margin-bottom: 40px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .legal-body dl div { grid-template-columns: 1fr; gap: 4px; }
+}

@@ -1,0 +1,1 @@
+# El worker usa solo la biblioteca estándar de Python 3.12 (Ubuntu 24.04). No hay dependencias que instalar.

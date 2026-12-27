@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ingresar · Paynext</title>
+<meta name="description" content="Ingresá a tu panel de Paynext o creá la cuenta de tu comercio.">
+<meta name="theme-color" content="#0A1330">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="preload" href="../../assets/fonts/outfit-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/css/panel.css">
+<link rel="stylesheet" href="../../assets/css/auth.css">
+</head>
+<body class="au-body">
+<div class="au">
+  <aside class="au-side" aria-hidden="true">
+    <a class="au-brand" href="../../" tabindex="-1">
+      <img src="../../assets/img/logo-mark-white.svg" alt="" width="20" height="25">
+      <span>paynext</span>
+    </a>
+
+    <div class="au-visual">
+      <div class="au-card au-card-main">
+        <div class="au-card-head">
+          <span class="au-dot"></span>
+          <span>Pago verificado</span>
+          <span class="au-time">hace 12 s</span>
+        </div>
+        <div class="au-card-amt"><small>Gs.</small>289.000</div>
+        <dl class="au-card-rows">
+          <div><dt>Orden</dt><dd>PED-10432</dd></div>
+          <div><dt>Método</dt><dd>Transferencia · ueno bank</dd></div>
+          <div><dt>Verificación</dt><dd>38 s</dd></div>
+        </dl>
+      </div>
+      <div class="au-card au-card-mini">
+        <span class="au-mini-ic">B</span>
+        <div><strong>Binance Pay</strong><small>42,73 USDT · confirmado</small></div>
+      </div>
+      <div class="au-card au-card-hook">
+        <code>POST /webhooks/paynext</code>
+        <span>200 · order.verified</span>
+      </div>
+    </div>
+
+    <p class="au-side-copy">Cobrá por transferencia y Binance Pay en tus propias cuentas. Nosotros confirmamos cada pago.</p>
+  </aside>
+
+  <main class="au-main" id="main">
+    <a class="au-brand au-brand-mobile" href="../../">
+      <img src="../../assets/img/logo-mark.svg" alt="" width="18" height="22">
+      <span>paynext</span>
+    </a>
+    <div class="au-panel" data-view aria-live="polite"></div>
+    <p class="au-legal">© 2026 Paynext · <a href="../../#preguntas">Ayuda</a> · <a href="../../">Inicio</a></p>
+  </main>
+</div>
+
+<div class="toast-region" aria-live="polite" data-toasts></div>
+<script src="../../assets/js/vendor/supabase.js"></script>
+<script src="../../assets/js/config.js"></script>
+<script src="../../assets/js/client.js"></script>
+<script src="../../assets/js/auth.js"></script>
+</body>
+</html>

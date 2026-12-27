@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paynext · Automatiza tus pagos sin intermediarios</title>
+  <meta name="description" content="Paynext confirma automáticamente los pagos por transferencia bancaria y Binance Pay. Pasarela no custodial: el dinero llega directo a tu cuenta. Planes mensuales, enlaces de pago, productos con entrega, API y webhooks.">
+  <meta name="theme-color" content="#024BE5">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://paynext.com.py/">
+  <meta property="og:url" content="https://paynext.com.py/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:site_name" content="Paynext">
+  <meta property="og:title" content="Paynext · Pagos por transferencia y Binance Pay, verificados al instante">
+  <meta property="og:description" content="Pasarela no custodial: el dinero llega directo a tu cuenta. Paynext verifica cada pago y avisa a tu sitio por webhook.">
+  <meta property="og:image" content="https://paynext.com.py/assets/img/og-paynext.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Paynext · Pagos por transferencia y Binance Pay, verificados al instante">
+  <meta name="twitter:description" content="Pasarela no custodial con planes mensuales, enlaces de pago, API y webhooks.">
+  <meta name="twitter:image" content="https://paynext.com.py/assets/img/og-paynext.png">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/outfit-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/outfit-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/css/styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "#organization",
+        "name": "Paynext",
+        "logo": "assets/img/logo-paynext-vertical.jpg"
+      },
+      {
+        "@type": "WebSite",
+        "name": "Paynext",
+        "inLanguage": "es",
+        "publisher": { "@id": "#organization" }
+      },
+      {
+        "@type": "Service",
+        "name": "Paynext",
+        "serviceType": "Verificación automática de pagos",
+        "provider": { "@id": "#organization" },
+        "description": "Pasarela de pagos no custodial que verifica pagos por transferencia bancaria y Binance Pay y notifica al comercio mediante API y webhooks. Se contrata por plan mensual.",
+        "availableChannel": {
+          "@type": "ServiceChannel",
+          "serviceType": "API REST y webhooks"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {"@type": "Question", "name": "¿Qué significa que Paynext sea no custodial?", "acceptedAnswer": {"@type": "Answer", "text": "Tus clientes te pagan directamente a tu cuenta de Solar Banco o de Binance. Paynext nunca recibe, retiene ni liquida tu dinero: solo comprueba que el pago existe y coincide con la orden."}},
+          {"@type": "Question", "name": "¿Cómo se verifica una transferencia?", "acceptedAnswer": {"@type": "Answer", "text": "Comparamos el aviso que Solar Banco envía a tu correo con la orden y con el comprobante del cliente: monto, entidad de origen, nombre y cuenta o teléfono de quien paga, y tu cuenta de destino. El comprobante solo nunca aprueba un pago: tiene que existir el aviso del banco."}},
+          {"@type": "Question", "name": "¿Desde dónde pueden pagar mis clientes?", "acceptedAnswer": {"@type": "Answer", "text": "Desde Banco Atlas, Banco Continental, Banco Familiar, Banco GNB, Banco Itaú, Banco Sudameris, Billetera Mango, Tigo Money, Vaquita y Wally. También con Binance Pay, si lo activas."}},
+          {"@type": "Question", "name": "¿Por qué necesito una cuenta en Solar Banco para recibir?", "acceptedAnswer": {"@type": "Answer", "text": "Porque sus avisos por correo llegan al instante y traen todos los datos necesarios para confirmar cada transferencia. Por ahora es el único banco receptor, y las cuentas son en guaraníes."}},
+          {"@type": "Question", "name": "¿Qué pasa si algo no coincide o el pago llega tarde?", "acceptedAnswer": {"@type": "Answer", "text": "La orden pasa a revisión y no se entrega nada. Ves el comprobante en tu panel y la apruebas o rechazas. Si la apruebas, se ejecuta la entrega y tu sitio recibe el webhook de confirmación."}},
+          {"@type": "Question", "name": "¿Cómo se verifica un pago con Binance Pay?", "acceptedAnswer": {"@type": "Answer", "text": "El cliente envía el monto en USDT y escribe el Order ID que le muestra Binance. Paynext busca esa operación en tu historial y comprueba que el monto sea exacto y que no se haya usado antes. No necesitas cuenta Merchant."}},
+          {"@type": "Question", "name": "¿Qué credenciales tengo que cargar?", "acceptedAnswer": {"@type": "Answer", "text": "Para transferencias, los datos de tu cuenta de Solar Banco, tu Gmail y una contraseña de aplicación de Google. Para Binance Pay, tu Pay ID y una API key con su secret, de solo lectura."}},
+          {"@type": "Question", "name": "¿Paynext puede mover mi dinero o leer todo mi correo?", "acceptedAnswer": {"@type": "Answer", "text": "No puede mover dinero: a Solar Banco no accedemos y la clave de Binance es de solo lectura. Del correo solo procesamos los avisos de Solar Banco. La contraseña de aplicación la puedes revocar cuando quieras sin cambiar la principal."}},
+          {"@type": "Question", "name": "¿Qué pasa con los comprobantes de mis clientes?", "acceptedAnswer": {"@type": "Answer", "text": "Se guardan de forma privada para que puedas revisarlos desde la orden y se eliminan a los 30 días."}},
+          {"@type": "Question", "name": "¿Cuánto cuesta?", "acceptedAnswer": {"@type": "Answer", "text": "Gs. 30.000, Gs. 85.000 o Gs. 240.000 por mes, con 300, 1.000 o 3.000 verificaciones por cada medio de pago. No hay porcentaje sobre lo que cobras ni comisión por retiro."}},
+          {"@type": "Question", "name": "¿Cómo pago y renuevo mi plan?", "acceptedAnswer": {"@type": "Answer", "text": "Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT. El mes se activa cuando el pago queda verificado."}},
+          {"@type": "Question", "name": "¿Puedo tener más de un comercio?", "acceptedAnswer": {"@type": "Answer", "text": "Sí, según el plan: 1 en Inicial, hasta 2 en Personal y hasta 3 en Empresarial. Cada comercio tiene su nombre, su ID y su webhook, y todos cobran con las mismas cuentas y comparten el cupo."}},
+          {"@type": "Question", "name": "¿Qué pasa si se me termina el cupo?", "acceptedAnswer": {"@type": "Answer", "text": "Puedes comprar créditos desde tu panel. Cada crédito es una verificación, se usa cuando se completa el cupo del mes y no vence, mientras tengas un plan activo."}},
+          {"@type": "Question", "name": "¿Puedo cambiar de plan o pedir un reembolso?", "acceptedAnswer": {"@type": "Answer", "text": "Sí. El plan nuevo empieza cuando termina el que ya pagaste. El reembolso se pide desde tu panel y se calcula según lo que hayas usado y las condiciones de reembolso publicadas en los términos."}},
+          {"@type": "Question", "name": "¿Necesito una página web para cobrar?", "acceptedAnswer": {"@type": "Answer", "text": "No. Con los enlaces de pago cobras desde redes sociales o mensajería. Si tienes tienda o sistema propio, la API crea las órdenes y los webhooks te avisan el resultado."}},
+          {"@type": "Question", "name": "¿Dónde está la documentación de la API?", "acceptedAnswer": {"@type": "Answer", "text": "En la página de documentación: autenticación, órdenes, productos, estados y firma de webhooks."}}
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+
+  <header class="site-header" data-header>
+    <div class="wrap"><div class="header-inner glass">
+      <a class="brand" href="#" aria-label="Paynext, inicio">
+        <img src="assets/img/logo-mark.svg" alt="" width="22" height="27">
+        <span>paynext</span>
+      </a>
+      <nav class="nav" id="nav" aria-label="Principal">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#no-custodial">No custodial</a>
+        <a href="docs/">Documentación</a>
+        <a href="#planes">Planes</a>
+        <a href="#preguntas">Preguntas</a>
+        <div class="nav-actions">
+          <a class="link-quiet" href="panel/acceso/#ingresar">Acceder</a>
+          <a class="btn btn-primary btn-sm" href="panel/acceso/#registro">Crear cuenta</a>
+        </div>
+      </nav>
+      <button class="nav-toggle" type="button" aria-controls="nav" aria-expanded="false" data-nav-toggle>
+        <span class="sr-only">Abrir menú</span>
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+      </button>
+    </div></div>
+  </header>
+
+  <main id="contenido">
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1>Automatiza tus pagos sin intermediarios</h1>
+          <p class="lead">Automatiza pagos, gestiona y expande tu negocio con la plataforma más rápida, segura y transparente. Sin comisiones ocultas.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="panel/acceso/#registro">Crear cuenta de comercio</a>
+            <a class="btn btn-ghost glass" href="docs/">Ver documentación</a>
+          </div>
+        </div>
+
+        <div class="stage" data-stage role="img" aria-label="Paynext recibe cada cobro por API, verifica el pago por transferencia bancaria o Binance Pay y avisa a tu sitio.">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <div class="stage-side stage-side-l" data-side="bank_transfer" aria-hidden="true">
+            <span class="stage-side-line"></span>
+            <span class="stage-side-badge glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></span>
+            <span class="stage-side-label">Banco</span>
+          </div>
+          <div class="stage-side stage-side-r" data-side="binance_pay" aria-hidden="true">
+            <span class="stage-side-line"></span>
+            <span class="stage-side-badge glass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></span>
+            <span class="stage-side-label">Binance Pay</span>
+          </div>
+          <div class="stage-code" aria-hidden="true">
+<pre><span class="ln">1</span>{
+<span class="ln">2</span>  <span class="c-p">"method"</span>: <span class="c-s">"<span data-k="method">transfer</span>"</span>,
+<span class="ln">3</span>  <span class="c-p">"amount"</span>: <span class="c-n"><span data-k="amount">289000</span></span>,
+<span class="ln">4</span>  <span class="c-p">"reference"</span>: <span class="c-s">"<span data-k="reference">pedido-10482</span>"</span>
+<span class="ln">5</span>}</pre>
+          </div>
+          <div class="stage-rail" aria-hidden="true"><span class="stage-pulse" data-pulse></span></div>
+          <div class="stage-stack" data-stack aria-hidden="true">
+            <div class="note glass" data-pos="1">
+              <span class="note-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></span>
+              <span class="note-body"><span class="note-title">Transferencia de Gs. 150.000</span><span class="note-chip">Coincide con el aviso del banco</span></span>
+            </div>
+            <div class="note glass" data-pos="0">
+              <span class="note-icon note-icon-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></span>
+              <span class="note-body"><span class="note-title">Binance Pay de 85,00 USDT</span><span class="note-chip">Order ID encontrado</span></span>
+            </div>
+          </div>
+          <template data-icon="bank_transfer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg></template>
+          <template data-icon="binance_pay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg></template>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cómo funciona -->
+    <section class="how" id="como-funciona" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="how-head">
+          <h2 id="how-title">Dos métodos, un mismo resultado: el pedido se aprueba cuando el pago es real.</h2>
+          <div class="method-switch" role="tablist" aria-label="Método de pago">
+            <button role="tab" id="tab-banco" aria-controls="panel-banco" aria-selected="true" data-tab>Transferencia bancaria</button>
+            <button role="tab" id="tab-binance" aria-controls="panel-binance" aria-selected="false" tabindex="-1" data-tab>Binance Pay</button>
+          </div>
+        </div>
+
+        <div class="method-panel" role="tabpanel" id="panel-banco" aria-labelledby="tab-banco">
+          <div class="method-aside">
+            <p class="method-intro">Tu cliente transfiere como siempre. Paynext cruza dos fuentes independientes: lo que dice tu banco y lo que muestra el comprobante.</p>
+            <figure class="ledger glass-panel" data-reveal aria-label="Verificación de una transferencia bancaria" data-ledger>
+              <header class="ledger-head">
+                <div>
+                  <span class="ledger-id">Verificación PN-48213</span>
+                  <span class="ledger-meta">Transferencia bancaria · Pedido #10482</span>
+                </div>
+                <span class="status status-ok" data-ledger-status>Aprobado</span>
+              </header>
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Dato</th>
+                    <th scope="col">Aviso del banco</th>
+                    <th scope="col">Comprobante</th>
+                    <th scope="col"><span class="sr-only">Resultado</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Monto</th><td>Gs.&nbsp;289.000</td><td>Gs.&nbsp;289.000</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Entidad</th><td>Banco Itaú</td><td>Itaú</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Ordenante</th><td>Gutiérrez María</td><td>María Gutiérrez</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Cuenta origen</th><td class="mono">···· 4821</td><td class="mono">···· 4821</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                </tbody>
+              </table>
+              <footer class="ledger-foot">
+                <span class="mono">order.verified</span>
+                <span>Webhook entregado a tu sitio</span>
+              </footer>
+        </figure>
+          </div>
+          <ol class="steps">
+            <li>
+              <h3>El cliente transfiere a tu cuenta</h3>
+              <p>El checkout muestra tu cuenta de Solar Banco. Puede transferir desde su banco o billetera, y el dinero entra directo a tu cuenta.</p>
+            </li>
+            <li>
+              <h3>Sube su comprobante</h3>
+              <p>Elige desde qué entidad pagó y carga la imagen. La leemos automáticamente para obtener monto, destino y datos de quien paga.</p>
+            </li>
+            <li>
+              <h3>Leemos el aviso de Solar Banco</h3>
+              <p>Solar Banco te envía un correo por cada transferencia recibida. Paynext lo lee en tu Gmail y toma los datos de la operación.</p>
+            </li>
+            <li>
+              <h3>Comparamos y respondemos</h3>
+              <p>Si monto, entidad, ordenante y cuentas coinciden, el pago se aprueba. Si algo difiere, queda en revisión para que decidas tú.</p>
+            </li>
+          </ol>
+        </div>
+
+        <div class="method-panel" role="tabpanel" id="panel-binance" aria-labelledby="tab-binance" hidden>
+          <div class="method-aside">
+            <p class="method-intro">Sin cuenta Merchant. Basta con tu cuenta personal de Binance y una clave de API con permisos de solo lectura.</p>
+            <figure class="ledger glass-panel" aria-label="Verificación de un pago con Binance Pay" data-reveal data-ledger>
+              <header class="ledger-head">
+                <div>
+                  <span class="ledger-id">Verificación PN-48214</span>
+                  <span class="ledger-meta">Binance Pay · Pedido #10483</span>
+                </div>
+                <span class="status status-ok" data-ledger-status>Aprobado</span>
+              </header>
+              <table class="ledger-table ledger-table-2">
+                <thead>
+                  <tr><th scope="col">Dato</th><th scope="col">Historial de Binance</th><th scope="col"><span class="sr-only">Resultado</span></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Order ID</th><td class="mono">389214706655102</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Monto</th><td>85,00 USDT</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                  <tr><th scope="row">Estado</th><td>Completado</td><td><span class="tick" aria-label="Coincide"></span></td></tr>
+                </tbody>
+              </table>
+              <footer class="ledger-foot">
+                <span class="mono">order.verified</span>
+                <span>Webhook entregado a tu sitio</span>
+              </footer>
+            </figure>
+          </div>
+          <ol class="steps">
+            <li>
+              <h3>El cliente paga con Binance Pay</h3>
+              <p>Envía el monto del pedido a tu cuenta de Binance desde su aplicación.</p>
+            </li>
+            <li>
+              <h3>Indica su Order ID</h3>
+              <p>Al terminar, introduce en tu checkout el Order ID que Binance le muestra.</p>
+            </li>
+            <li>
+              <h3>Buscamos la transacción</h3>
+              <p>Paynext consulta tu historial de Binance Pay y localiza la operación con ese Order ID y el monto exacto del pedido.</p>
+            </li>
+            <li>
+              <h3>Aprobamos y avisamos</h3>
+              <p>Si la transacción existe y el monto coincide, el pago se aprueba y tu sitio recibe el webhook.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verificación -->
+    <section class="verify" aria-labelledby="verify-title">
+      <div class="wrap verify-grid">
+        <div class="verify-copy">
+          <h2 id="verify-title">Cada dato se comprueba antes de aprobar.</h2>
+          <p>Paynext cruza lo que confirma tu banco o tu cuenta de Binance con lo que envía tu cliente. Solo cuando todo coincide, el pedido se aprueba en tu sitio.</p>
+        </div>
+
+        <div class="orbit" data-orbit>
+          <div class="orbit-chips" aria-hidden="true">
+              <span class="chip glass" data-chip data-caption="Tu cliente transfiere a tu cuenta de Solar Banco. El dinero no pasa por Paynext."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5V9h18V7.5L12 3Zm-7 7.5v6.5h2v-6.5H5Zm4 0v6.5h2v-6.5H9Zm4 0v6.5h2v-6.5h-2Zm4 0v6.5h2v-6.5h-2ZM3 18.5V21h18v-2.5H3Z" fill="currentColor"/></svg><span>Transferencia bancaria</span></span>
+              <span class="chip glass" data-chip data-caption="Leemos el aviso de Solar Banco: monto, entidad de origen, ordenante y cuentas."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 2v.4l8 5.1 8-5.1V7H4Zm16 2.8-8 5.1-8-5.1V17h16V9.8Z" fill="currentColor"/></svg><span>Aviso del banco</span></span>
+              <span class="chip glass" data-chip data-caption="Analizamos el comprobante que sube tu cliente y obtenemos los mismos datos para compararlos."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.8V9h5.2L13 3.8ZM8 13v2h8v-2H8Zm0 4v2h5v-2H8Z" fill="currentColor"/></svg><span>Comprobante</span></span>
+              <span class="chip glass" data-chip data-caption="Tu cliente paga directamente a tu cuenta de Binance e indica su Order ID."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h12a2 2 0 0 1 2 2v1h-2V7H5v10h12v-1h2v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 4h8v6h-8a3 3 0 0 1 0-6Zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/></svg><span>Binance Pay</span></span>
+              <span class="chip glass" data-chip data-caption="Buscamos ese Order ID en tu historial con una clave de solo lectura y validamos el monto."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3 9.3 8H5v2h4l-.6 4H4v2h4.1L7.4 21h2l.7-5h4l-.7 5h2l.7-5H20v-2h-4l.6-4H21V8h-4.1l.7-5h-2l-.7 5h-4l.7-5h-2Zm1 7h4l-.6 4h-4l.6-4Z" fill="currentColor"/></svg><span>Order ID</span></span>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-core">
+            <img src="assets/img/logo-mark.svg" alt="" width="30" height="37">
+            <span>paynext</span>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-shield glass" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path class="shield-body" d="M12 2.5 4.5 5.5v6c0 4.6 3.2 8.6 7.5 10 4.3-1.4 7.5-5.4 7.5-10v-6L12 2.5Z"/><path class="shield-check" d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg>
+          </div>
+          <span class="orbit-wire" aria-hidden="true"><i></i></span>
+          <div class="orbit-dest glass">
+            <span class="orbit-dest-icon" aria-hidden="true"></span>
+            <span>Pedido aprobado en tu sitio</span>
+          </div>
+          <p class="orbit-caption" data-orbit-caption aria-live="polite">Tu cliente transfiere a tu cuenta de Solar Banco. El dinero no pasa por Paynext.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- No custodial -->
+    <section class="custody" id="no-custodial" aria-labelledby="custody-title">
+      <div class="wrap custody-grid">
+        <div>
+          <h2 id="custody-title">Tu dinero no pasa por Paynext.</h2>
+          <p class="custody-lead">Somos una pasarela no custodial. Tus clientes te pagan a ti, en tus propias cuentas. Nosotros solo comprobamos que el pago existe.</p>
+        </div>
+
+        <div class="flow" role="img" aria-label="El cliente paga directamente a la cuenta del comercio. Paynext solo tiene acceso de lectura para verificar.">
+          <div class="flow-node glass-dark">Tu cliente</div>
+          <div class="flow-line flow-money"><i class="flow-dot" aria-hidden="true"></i><span>Pago directo</span></div>
+          <div class="flow-node flow-node-strong">Tu banco o<br>tu cuenta Binance</div>
+          <div class="flow-read">
+            <span class="flow-read-line"></span>
+            <div class="flow-node flow-node-pn">
+              <img src="assets/img/logo-mark-white.svg" alt="" width="14" height="17">
+              Paynext
+            </div>
+            <span class="flow-read-label">Solo lectura</span>
+          </div>
+        </div>
+
+        <ul class="custody-points">
+          <li><strong>Sin saldos retenidos.</strong> No hay fondos en espera ni plazos de liquidación: el dinero ya está en tu cuenta.</li>
+          <li><strong>Sin acceso para mover fondos.</strong> La clave de Binance es de solo lectura y del correo solo procesamos los avisos de transferencia.</li>
+          <li><strong>Sin porcentaje sobre tus ventas.</strong> Cobramos por verificar, no por cuánto vendes.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Cobros -->
+    <section class="sell" id="cobros" aria-labelledby="sell-title">
+      <div class="wrap sell-grid">
+        <div class="sell-copy">
+          <h2 id="sell-title">Cobra con un enlace, aunque no tengas tienda.</h2>
+          <p>Crea un enlace de pago desde tu panel y compártelo por donde vendes. Si eliges un producto de tu catálogo, el precio sale solo y la entrega se hace cuando el pago queda verificado.</p>
+        </div>
+        <dl class="deliveries">
+          <div><dt>Solo cobro</dt><dd>Un monto, sin entrega asociada.</dd></div>
+          <div><dt>Enlace</dt><dd>El comprador recibe la dirección que hayas cargado.</dd></div>
+          <div><dt>Licencias</dt><dd>Se asigna un código por unidad y sale de tu inventario.</dd></div>
+          <div><dt>Contenido digital</dt><dd>Texto o datos de acceso que ve al confirmarse el pago.</dd></div>
+          <div><dt>Producto físico</dt><dd>El checkout pide los datos de envío y controla tu stock.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- Desarrolladores -->
+    <section class="dev" id="desarrolladores" aria-labelledby="dev-title">
+      <div class="wrap dev-grid">
+        <div class="dev-copy">
+          <h2 id="dev-title">Conecta tu tienda con una API y un webhook.</h2>
+          <p>Crea un cobro desde tu backend, muestra el checkout y espera la notificación. Cuando Paynext confirma el pago, tu sitio recibe un evento firmado y puede entregar el pedido sin intervención manual.</p>
+          <ul class="dev-list">
+            <li><span class="mono">POST /v1/orders</span> crea la orden por un monto, o por <span class="mono">product_id</span>, variante y cantidad.</li>
+            <li><span class="mono">commerce_id</span> indica cuál de tus comercios cobra, con una sola clave para todos.</li>
+            <li><span class="mono">GET /v1/products</span> devuelve tu catálogo con precios y disponibilidad.</li>
+            <li><span class="mono">order.verified</span>, <span class="mono">order.review</span> y los demás estados llegan a tu URL con firma HMAC.</li>
+            <li>Si apruebas a mano un pago en revisión, tu sitio recibe la confirmación igual.</li>
+          </ul>
+          <p class="dev-note">Las claves de API y la URL del webhook se gestionan desde tu panel de comercio.</p>
+        </div>
+
+        <div class="dev-visual">
+        <div class="code" data-code>
+          <div class="code-tabs" role="tablist" aria-label="Integración">
+            <button role="tab" id="code-tab-req" aria-controls="code-req" aria-selected="true" data-code-tab>Crear orden</button>
+            <button role="tab" id="code-tab-prod" aria-controls="code-prod" aria-selected="false" tabindex="-1" data-code-tab>Por producto</button>
+            <button role="tab" id="code-tab-hook" aria-controls="code-hook" aria-selected="false" tabindex="-1" data-code-tab>Webhook</button>
+            <button class="code-copy" type="button" data-copy>Copiar</button>
+          </div>
+<pre class="code-body" role="tabpanel" id="code-req" aria-labelledby="code-tab-req"><code><span class="c-k">curl</span> https://paynext.com.py/api/v1/orders \
+  -H <span class="c-s">"Authorization: Bearer $PAYNEXT_SECRET_KEY"</span> \
+  -H <span class="c-s">"Content-Type: application/json"</span> \
+  -d <span class="c-s">'{
+    "commerce_id": "482913",
+    "method": "transfer",
+    "amount": 289000,
+    "reference": "pedido-10482"
+  }'</span></code></pre>
+<pre class="code-body" role="tabpanel" id="code-prod" aria-labelledby="code-tab-prod" hidden><code><span class="c-k">curl</span> https://paynext.com.py/api/v1/orders \
+  -H <span class="c-s">"Authorization: Bearer $PAYNEXT_SECRET_KEY"</span> \
+  -H <span class="c-s">"Content-Type: application/json"</span> \
+  -d <span class="c-s">'{
+    "commerce_id": "482913",
+    "method": "transfer",
+    "product_id": "100001",
+    "variant_id": "482913",
+    "quantity": 2,
+    "reference": "pedido-10483"
+  }'</span></code></pre>
+<pre class="code-body" role="tabpanel" id="code-hook" aria-labelledby="code-tab-hook" hidden><code><span class="c-c">POST /webhooks/paynext</span>
+<span class="c-c">Paynext-Signature: 5f1c…e9a2</span>
+
+{
+  <span class="c-p">"id"</span>: <span class="c-s">"evt_6f1c2a9b…"</span>,
+  <span class="c-p">"type"</span>: <span class="c-s">"order.verified"</span>,
+  <span class="c-p">"data"</span>: {
+    <span class="c-p">"order_id"</span>: <span class="c-s">"ord_10482"</span>,
+    <span class="c-p">"status"</span>: <span class="c-s">"verified"</span>,
+    <span class="c-p">"reference"</span>: <span class="c-s">"pedido-10482"</span>,
+    <span class="c-p">"amount"</span>: <span class="c-n">289000</span>,
+    <span class="c-p">"currency"</span>: <span class="c-s">"PYG"</span>
+  }
+}</code></pre>
+        </div>
+        <div class="events" data-events aria-label="Eventos de un cobro">
+          <header class="events-head">
+            <span>Eventos</span>
+            <span class="mono" data-ev-ref>pedido-10482</span>
+          </header>
+          <ol class="events-list">
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">POST /v1/orders</span></span><span class="ev-code">201</span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text" data-ev-input>Comprobante recibido</span></li>
+            <li data-ev data-ev-wait><span class="ev-dot"></span><span class="ev-text" data-ev-check>Comparando con el aviso del banco</span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text"><span class="mono">order.verified</span></span></li>
+            <li data-ev><span class="ev-dot"></span><span class="ev-text">Webhook entregado a <span class="mono">tutienda.com</span></span><span class="ev-code">200</span></li>
+          </ol>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Conexiones -->
+    <section class="connect" id="conexiones" aria-labelledby="connect-title">
+      <div class="wrap">
+        <div class="connect-head">
+          <h2 id="connect-title">Qué conectas y para qué.</h2>
+          <p>Cargas tus datos una sola vez, al dar de alta el comercio. Las claves se guardan cifradas, no se vuelven a mostrar y puedes revocarlas cuando quieras desde Google o Binance.</p>
+        </div>
+        <div class="connect-grid">
+          <div class="keys">
+            <section aria-labelledby="keys-bank">
+              <h3 id="keys-bank">Transferencias</h3>
+              <dl>
+                <div><dt>Cuenta de Solar Banco</dt><dd>Titular, tipo, número y cédula. Es lo que ve tu cliente para transferir.</dd></div>
+                <div><dt>Cuenta de Gmail</dt><dd>La casilla registrada en Solar Banco para recibir los avisos de transferencia.</dd></div>
+                <div><dt>Contraseña de aplicación</dt><dd>16 letras que genera Google en <span class="mono">myaccount.google.com/apppasswords</span>, con la verificación en dos pasos activada. No es tu contraseña principal. Solo leemos los avisos de Solar Banco.</dd></div>
+              </dl>
+            </section>
+            <section aria-labelledby="keys-binance">
+              <h3 id="keys-binance">Binance Pay</h3>
+              <dl>
+                <div><dt>Pay ID</dt><dd>El identificador con el que tu cliente te envía el pago.</dd></div>
+                <div><dt>API key y secret</dt><dd>De tu cuenta personal, solo con permiso de lectura. Las claves que permiten operar o retirar se rechazan.</dd></div>
+              </dl>
+            </section>
+            <p class="keys-note">Puedes activar uno de los dos medios o ambos.</p>
+          </div>
+          <div class="alta-path">
+            <h3>Alta del comercio</h3>
+            <ol class="timeline">
+              <li><span>Crea tu cuenta y completa los datos del negocio</span></li>
+              <li><span>Elige cómo vas a cobrar</span></li>
+              <li><span>Conecta Gmail y, si quieres, Binance</span></li>
+              <li><span>Elige tu plan y paga el primer mes desde la plataforma</span></li>
+              <li><span>Al verificarse el pago, tu comercio queda activo y empiezas a cobrar</span></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Planes -->
+    <section class="pricing" id="planes" aria-labelledby="pricing-title">
+      <div class="wrap">
+        <div class="pricing-head">
+          <h2 id="pricing-title">Un precio por mes, según cuánto cobras.</h2>
+          <p>Sin porcentaje sobre tus ventas ni retención de fondos.</p>
+          <div class="currency" role="group" aria-label="Moneda de pago del plan">
+            <button type="button" aria-pressed="true" data-currency="gs">Guaraníes</button>
+            <button type="button" aria-pressed="false" data-currency="usdt">USDT</button>
+          </div>
+        </div>
+        <div class="plans">
+          <article class="plan">
+            <p class="plan-price"><strong data-gs="Gs. 30.000" data-usdt="4,49 USDT">Gs. 30.000</strong> <span>/mes</span></p>
+            <h3>Inicial</h3>
+            <p class="plan-desc">Para empezar a cobrar sin revisar comprobantes a mano.</p>
+            <ul>
+              <li>300 transferencias verificadas al mes</li>
+              <li>300 pagos con Binance Pay al mes</li>
+              <li>1 GB para comprobantes</li>
+              <li>1 comercio</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Inicial</a>
+          </article>
+          <article class="plan plan-featured">
+            <span class="plan-badge">Recomendado</span>
+            <p class="plan-price"><strong data-gs="Gs. 85.000" data-usdt="12,99 USDT">Gs. 85.000</strong> <span>/mes</span></p>
+            <h3>Personal</h3>
+            <p class="plan-desc">Para negocios que venden todos los días.</p>
+            <ul>
+              <li>1.000 transferencias verificadas al mes</li>
+              <li>1.000 pagos con Binance Pay al mes</li>
+              <li>3 GB para comprobantes</li>
+              <li>Hasta 2 comercios</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Personal</a>
+          </article>
+          <article class="plan">
+            <p class="plan-price"><strong data-gs="Gs. 240.000" data-usdt="36,99 USDT">Gs. 240.000</strong> <span>/mes</span></p>
+            <h3>Empresarial</h3>
+            <p class="plan-desc">Para tiendas y plataformas con mucho volumen.</p>
+            <ul>
+              <li>3.000 transferencias verificadas al mes</li>
+              <li>3.000 pagos con Binance Pay al mes</li>
+              <li>10 GB para comprobantes</li>
+              <li>Hasta 3 comercios</li>
+              <li>Enlaces de pago y catálogo de productos</li>
+              <li>API y webhooks</li>
+              <li>Avisos por Telegram</li>
+            </ul>
+            <a class="plan-cta" href="panel/acceso/#registro">Elegir Empresarial</a>
+          </article>
+        </div>
+        <div class="rates-terms">
+          <p><strong>Cómo se paga.</strong> Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT.</p>
+          <p><strong>Cada plan dura un mes.</strong> Puedes renovar antes y el mes se suma al final. Si vence sin renovar, el comercio queda en pausa hasta que pagues.</p>
+          <p><strong>Cupo mensual.</strong> Se cuenta por cada mes de tu plan y por separado para cada medio. Al agotarlo puedes comprar créditos para seguir cobrando.</p>
+          <p><strong>Varios comercios.</strong> Según el plan manejas hasta 3 comercios con las mismas cuentas de cobro. El cupo es de la cuenta y lo comparten.</p>
+          <p><strong>Cambio de plan.</strong> Eliges otro plan cuando quieras y empieza al terminar el período que ya pagaste.</p>
+          <p><strong>Reembolsos.</strong> Puedes pedirlo desde tu panel por el plan o por los créditos sin usar, según las <a href="terminos/#reembolsos">condiciones de reembolso</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Preguntas -->
+    <section class="faq" id="preguntas" aria-labelledby="faq-title">
+      <div class="wrap faq-grid">
+        <h2 id="faq-title">Preguntas frecuentes</h2>
+        <div class="faq-list">
+          <h3 class="faq-group">Funcionamiento</h3>
+          <details>
+            <summary>¿Qué significa que Paynext sea no custodial?</summary>
+            <p>Tus clientes te pagan directamente a tu cuenta de Solar Banco o de Binance. Paynext nunca recibe, retiene ni liquida tu dinero: solo comprueba que el pago existe y coincide con la orden.</p>
+          </details>
+          <details>
+            <summary>¿Cómo se verifica una transferencia?</summary>
+            <p>Comparamos el aviso que Solar Banco envía a tu correo con la orden y con el comprobante del cliente: monto, entidad de origen, nombre y cuenta o teléfono de quien paga, y tu cuenta de destino. El comprobante solo nunca aprueba un pago: tiene que existir el aviso del banco.</p>
+          </details>
+          <details>
+            <summary>¿Desde dónde pueden pagar mis clientes?</summary>
+            <p>Desde Banco Atlas, Banco Continental, Banco Familiar, Banco GNB, Banco Itaú, Banco Sudameris, Billetera Mango, Tigo Money, Vaquita y Wally. También con Binance Pay, si lo activas.</p>
+          </details>
+          <details>
+            <summary>¿Por qué necesito una cuenta en Solar Banco para recibir?</summary>
+            <p>Porque sus avisos por correo llegan al instante y traen todos los datos necesarios para confirmar cada transferencia. Por ahora es el único banco receptor, y las cuentas son en guaraníes.</p>
+          </details>
+          <details>
+            <summary>¿Qué pasa si algo no coincide o el pago llega tarde?</summary>
+            <p>La orden pasa a revisión y no se entrega nada. Ves el comprobante en tu panel y la apruebas o rechazas. Si la apruebas, se ejecuta la entrega y tu sitio recibe el webhook de confirmación.</p>
+          </details>
+          <details>
+            <summary>¿Cómo se verifica un pago con Binance Pay?</summary>
+            <p>El cliente envía el monto en USDT y escribe el Order ID que le muestra Binance. Paynext busca esa operación en tu historial y comprueba que el monto sea exacto y que no se haya usado antes. No necesitas cuenta Merchant.</p>
+          </details>
+
+          <h3 class="faq-group">Credenciales y seguridad</h3>
+          <details>
+            <summary>¿Qué credenciales tengo que cargar?</summary>
+            <p>Para transferencias, los datos de tu cuenta de Solar Banco, tu Gmail y una contraseña de aplicación de Google. Para Binance Pay, tu Pay ID y una API key con su secret, de solo lectura.</p>
+          </details>
+          <details>
+            <summary>¿Paynext puede mover mi dinero o leer todo mi correo?</summary>
+            <p>No puede mover dinero: a Solar Banco no accedemos y la clave de Binance es de solo lectura. Del correo solo procesamos los avisos de Solar Banco. La contraseña de aplicación la puedes revocar cuando quieras sin cambiar la principal.</p>
+          </details>
+          <details>
+            <summary>¿Qué pasa con los comprobantes de mis clientes?</summary>
+            <p>Se guardan de forma privada para que puedas revisarlos desde la orden y se eliminan a los 30 días.</p>
+          </details>
+
+          <h3 class="faq-group">Planes e integración</h3>
+          <details>
+            <summary>¿Cuánto cuesta?</summary>
+            <p>Gs. 30.000, Gs. 85.000 o Gs. 240.000 por mes, con 300, 1.000 o 3.000 verificaciones por cada medio de pago. No hay porcentaje sobre lo que cobras ni comisión por retiro.</p>
+          </details>
+          <details>
+            <summary>¿Cómo pago y renuevo mi plan?</summary>
+            <p>Desde tu panel, por transferencia en guaraníes o por Binance Pay en USDT. El mes se activa cuando el pago queda verificado.</p>
+          </details>
+          <details>
+            <summary>¿Puedo tener más de un comercio?</summary>
+            <p>Sí, según el plan: 1 en Inicial, hasta 2 en Personal y hasta 3 en Empresarial. Cada comercio tiene su nombre, su ID y su webhook, y todos cobran con las mismas cuentas y comparten el cupo.</p>
+          </details>
+          <details>
+            <summary>¿Qué pasa si se me termina el cupo?</summary>
+            <p>Puedes comprar créditos desde tu panel. Cada crédito es una verificación, se usa cuando se completa el cupo del mes y no vence, mientras tengas un plan activo.</p>
+          </details>
+          <details>
+            <summary>¿Puedo cambiar de plan o pedir un reembolso?</summary>
+            <p>Sí. El plan nuevo empieza cuando termina el que ya pagaste. El reembolso se pide desde tu panel y se calcula según lo que hayas usado y las condiciones de reembolso publicadas en los términos.</p>
+          </details>
+          <details>
+            <summary>¿Necesito una página web para cobrar?</summary>
+            <p>No. Con los enlaces de pago cobras desde redes sociales o mensajería. Si tienes tienda o sistema propio, la API crea las órdenes y los webhooks te avisan el resultado.</p>
+          </details>
+          <details>
+            <summary>¿Dónde está la documentación de la API?</summary>
+            <p>En la <a href="docs/">página de documentación</a>: autenticación, órdenes, productos, estados y firma de webhooks.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cierre -->
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="wrap closing-inner">
+        <h2 id="closing-title">Deja de revisar comprobantes a mano.</h2>
+        <div class="closing-actions">
+          <a class="btn btn-light" href="panel/acceso/#registro">Crear cuenta de comercio</a>
+          <a class="link-light" href="#desarrolladores">Ver la API</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="#" aria-label="Paynext, inicio">
+        <img src="assets/img/logo-mark.svg" alt="" width="18" height="22">
+        <span>paynext</span>
+      </a>
+      <nav class="footer-nav" aria-label="Pie de página">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#desarrolladores">Desarrolladores</a>
+        <a href="#planes">Planes</a>
+        <a href="#preguntas">Preguntas</a>
+        <a href="panel/acceso/#ingresar">Acceder</a>
+        <a href="terminos/">Términos</a>
+        <a href="privacidad/">Privacidad</a>
+      </nav>
+      <p class="footer-legal">© <span data-year>2026</span> Paynext. Verificación de pagos no custodial.</p>
+    </div>
+  </footer>
+
+  <script src="assets/js/main.js" defer></script>
+</body>
+</html>

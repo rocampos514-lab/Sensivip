@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<!-- Generado por build.py a partir de api.md. No editar index.html a mano. -->
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Documentación de la API de Paynext</title>
+  <meta name="description" content="Referencia de la API de Paynext: crear órdenes por transferencia o Binance Pay, consultar estados y recibir webhooks firmados.">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="robots" content="index, follow">
+  <link rel="alternate" type="text/markdown" href="api.md" title="Documentación en Markdown">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/css/docs.css">
+</head>
+<body>
+  <div class="top"><a class="back" href="../" data-back><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 6 10l6 6"/></svg>Volver</a></div>
+
+  <div class="layout">
+    <header class="intro">
+      <p class="brand"><img src="../assets/img/logo-mark.svg" alt="" width="18" height="22">paynext</p>
+      <h1>Documentación de la API de Paynext</h1>
+      <p>Cobrá desde tu tienda por transferencia bancaria o Binance Pay. Paynext verifica cada pago y avisa a tu servidor. El dinero llega directo a tu cuenta: Paynext nunca lo recibe.</p>
+      <p class="raw"><a href="api.md">Versión en Markdown para asistentes de IA</a></p>
+    </header>
+    <nav class="toc" aria-label="Contenido"><ol><li><a href="#integracion">Integración</a></li><li><a href="#autenticacion">Autenticación</a></li><li><a href="#comercios">Comercios</a></li><li><a href="#crear-una-orden">Crear una orden</a></li><li><a href="#vender-productos">Vender productos</a></li><li><a href="#pagina-de-pago">Página de pago</a></li><li><a href="#consultar-ordenes">Consultar órdenes</a></li><li><a href="#estados-de-una-orden">Estados de una orden</a></li><li><a href="#webhooks">Webhooks</a></li><li><a href="#firma-de-los-webhooks">Firma de los webhooks</a></li><li><a href="#errores">Errores</a></li><li><a href="#instrucciones-para-asistentes-de-ia">Instrucciones para asistentes de IA</a></li></ol></nav>
+    <main>
+<section id="integracion"><h2>Integración</h2>
+<p>URL base de la API:</p>
+<div class="code"><div class="code-head"><button type="button" data-copy hidden>Copiar</button></div><pre data-lang=""><code>https://paynext.com.py/api/v1</code></pre></div>
+<p>El recorrido de un cobro:</p>
+<ol><li>Tu servidor crea una orden con el monto, o con un producto de tu catálogo, y el medio de pago.</li><li>Redirigís al comprador a la dirección <code>checkout_url</code> que devuelve la orden.</li><li>El comprador paga y completa la verificación en la página de Paynext.</li><li>Paynext envía un webhook a tu servidor. También podés consultar la orden.</li><li>Entregás el pedido solo cuando el estado es <code>verified</code>.</li></ol>
+<p>Antes de empezar necesitás un comercio activo en Paynext, con el método de pago configurado, y una clave secreta generada en el panel, en <strong>API key</strong>.</p>
+</section><section id="autenticacion"><h2>Autenticación</h2>
+<p>Cada solicitud lleva la clave secreta en el encabezado <code>Authorization</code>. La clave empieza con <code>pn_sec_</code>.</p>
+<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl https://paynext.com.py/api/v1/orders \
+  -H "Authorization: Bearer $PAYNEXT_SECRET_KEY"</code></pre></div>
+<p>Usá la clave solo desde tu servidor. No la incluyas en el navegador, en una app móvil ni en un repositorio. La API no está pensada para llamarse desde el navegador.</p>
+<p>El límite es de 60 solicitudes por minuto por cuenta.</p>
+<p>La clave es de la cuenta y sirve para todos sus comercios. Las cuentas de cobro, las IP permitidas y el cupo de verificaciones son comunes.</p>
+<p>El cupo se cuenta por cada mes del plan y por separado para transferencia y Binance Pay. Al completarse, las órdenes nuevas usan los créditos de la cuenta, que se compran en el panel, en <strong>Uso</strong>. Sin créditos, la creación responde <code>quota_exceeded</code>.</p>
+</section><section id="comercios"><h2>Comercios</h2>
+<p>Cada comercio tiene un ID de 6 dígitos, <code>commerce_id</code>. Lo ves en el panel, en <strong>Mi comercio</strong> y en <strong>API key</strong>.</p>
+<table><thead><tr><th>Solicitud</th><th><code>commerce_id</code></th></tr></thead><tbody><tr><td data-label="Solicitud">Crear una orden</td><td data-label="commerce_id">En el cuerpo</td></tr><tr><td data-label="Solicitud">Listar productos</td><td data-label="commerce_id">En la dirección: <code>?commerce_id=482913</code></td></tr><tr><td data-label="Solicitud">Listar órdenes o consultar una</td><td data-label="commerce_id">Opcional, en la dirección, para filtrar por comercio</td></tr></tbody></table>
+<p>Es obligatorio para crear órdenes y listar productos si tu cuenta tiene más de un comercio. Con uno solo se puede omitir. Las respuestas y los webhooks incluyen el <code>commerce_id</code> de cada orden. Cada comercio tiene su propio webhook.</p>
+<p>En el panel, en <strong>API key</strong>, podés limitar la clave a las direcciones IP de tu servidor. Si la lista está vacía se aceptan solicitudes desde cualquier IP. Si tu servidor sale por IPv6, agregá también esa dirección.</p>
+</section><section id="crear-una-orden"><h2>Crear una orden</h2>
+<p><code>POST /orders</code> con cuerpo JSON. Responde <code>201</code> con la orden.</p>
+<table><thead><tr><th>Campo</th><th>Tipo</th><th>Detalle</th></tr></thead><tbody><tr><td data-label="Campo"><code>commerce_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">El comercio que cobra, 6 dígitos. Ver [Comercios](#comercios).</td></tr><tr><td data-label="Campo"><code>amount</code></td><td data-label="Tipo">número</td><td data-label="Detalle"><strong>Obligatorio si no enviás <code>product_id</code>.</strong> En guaraníes, entero entre 1.000 y 500.000.000. En dólares, de 1 a 100.000 con hasta dos decimales.</td></tr><tr><td data-label="Campo"><code>product_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">Vende un producto de tu catálogo. Ver [Vender productos](#vender-productos).</td></tr><tr><td data-label="Campo"><code>method</code></td><td data-label="Tipo"><code>transfer</code> o <code>binance</code></td><td data-label="Detalle">El medio que eligió el comprador en tu tienda. <code>transfer</code> cobra en guaraníes y <code>binance</code> en dólares.</td></tr><tr><td data-label="Campo"><code>currency</code></td><td data-label="Tipo"><code>PYG</code> o <code>USD</code></td><td data-label="Detalle">Obligatorio si no enviás <code>method</code>. Si enviás los dos, tienen que corresponder.</td></tr><tr><td data-label="Campo"><code>reference</code></td><td data-label="Tipo">texto, hasta 64</td><td data-label="Detalle">Tu número de pedido. No puede haber dos órdenes abiertas con la misma referencia.</td></tr><tr><td data-label="Campo"><code>customer</code></td><td data-label="Tipo">objeto</td><td data-label="Detalle"><code>name</code> (hasta 80) y <code>email</code> del comprador. Los dos son opcionales.</td></tr><tr><td data-label="Campo"><code>return_url</code></td><td data-label="Tipo">URL https</td><td data-label="Detalle">A dónde vuelve el comprador con el botón «Volver al comercio».</td></tr><tr><td data-label="Campo"><code>expires_in</code></td><td data-label="Tipo">entero</td><td data-label="Detalle">Minutos hasta el vencimiento, de 5 a 1.440. Si no lo enviás, se usa el plazo de tu comercio (15 minutos por defecto).</td></tr></tbody></table>
+<p>Paynext no convierte monedas. Si tu tienda ofrece los dos medios, calculá el monto en la moneda del medio elegido antes de crear la orden.</p>
+<div class="code"><div class="code-head"><span data-tab>cURL</span><span data-tab>Node.js</span><span data-tab>PHP</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://paynext.com.py/api/v1/orders \
+  -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "commerce_id": "482913",
+    "method": "transfer",
+    "amount": 289000,
+    "reference": "PED-10432",
+    "return_url": "https://tutienda.com/pedido/10432"
+  }'</code></pre><pre data-lang="Node.js"><code>const res = await fetch("https://paynext.com.py/api/v1/orders", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.PAYNEXT_SECRET_KEY}`,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({ commerce_id: "482913", method: "transfer", amount: 289000, reference: "PED-10432" })
+});
+const order = await res.json();
+if (!res.ok) throw new Error(order.error.message);
+// Redirigí al comprador a order.checkout_url</code></pre><pre data-lang="PHP"><code>$ch = curl_init("https://paynext.com.py/api/v1/orders");
+curl_setopt_array($ch, [
+  CURLOPT_POST =&gt; true,
+  CURLOPT_RETURNTRANSFER =&gt; true,
+  CURLOPT_HTTPHEADER =&gt; [
+    "Authorization: Bearer " . getenv("PAYNEXT_SECRET_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS =&gt; json_encode(["commerce_id" =&gt; "482913", "method" =&gt; "binance", "amount" =&gt; 25.50, "reference" =&gt; "PED-10433"])
+]);
+$order = json_decode(curl_exec($ch), true);
+// header("Location: " . $order["checkout_url"]);</code></pre></div>
+<p>Respuesta:</p>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{
+  "id": "ord_10432",
+  "commerce_id": "482913",
+  "status": "pending",
+  "amount": 289000,
+  "currency": "PYG",
+  "method": "transfer",
+  "reference": "PED-10432",
+  "customer": { "name": null, "email": null },
+  "created_at": "2026-12-19T21:52:00+00:00",
+  "expires_at": "2026-12-19T22:00:00+00:00",
+  "checkout_url": "https://…/checkout/?t=…"
+}</code></pre></div>
+<p>Usá <code>checkout_url</code> tal como llega, sin armarla ni modificarla. Solo está presente mientras la orden está <code>pending</code>.</p>
+</section><section id="vender-productos"><h2>Vender productos</h2>
+<p>Si cargaste tus productos en Paynext, podés vender por <code>product_id</code>: el precio lo calcula Paynext, controla el stock y entrega lo que corresponda cuando el pago se verifica.</p>
+<p>El <code>product_id</code> y el <code>variant_id</code> son números de 6 dígitos. Se copian desde el panel, al editar el producto, o se consultan por API.</p>
+<p><code>GET /products</code> devuelve <code>{ "data": [ … ] }</code> con tus productos a la venta (hasta 200). <code>GET /products/{id}</code> devuelve uno.</p>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{
+  "id": "100001",
+  "name": "Licencia Pro",
+  "description": null,
+  "type": "license",
+  "price_pyg": null,
+  "price_usd": null,
+  "available": null,
+  "variants": [
+    { "id": "482913", "name": "7 días", "price_pyg": 40000, "price_usd": null, "available": 12 }
+  ]
+}</code></pre></div>
+<p><code>type</code> es <code>link</code>, <code>license</code>, <code>digital</code>, <code>physical</code> o <code>none</code>. Si el producto tiene variantes, el precio y la disponibilidad están en cada una. <code>available</code> en <code>null</code> significa que no se controla stock.</p>
+<p>Para crear la orden enviá, además de los campos de siempre:</p>
+<table><thead><tr><th>Campo</th><th>Tipo</th><th>Detalle</th></tr></thead><tbody><tr><td data-label="Campo"><code>product_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">El producto. No envíes <code>amount</code>.</td></tr><tr><td data-label="Campo"><code>variant_id</code></td><td data-label="Tipo">texto</td><td data-label="Detalle">Obligatorio si el producto tiene variantes.</td></tr><tr><td data-label="Campo"><code>quantity</code></td><td data-label="Tipo">entero</td><td data-label="Detalle">De 1 a 20. Por defecto 1. Los productos de tipo <code>link</code> se compran de a uno.</td></tr><tr><td data-label="Campo"><code>shipping</code></td><td data-label="Tipo">objeto</td><td data-label="Detalle">Obligatorio en productos físicos: <code>name</code>, <code>phone</code>, <code>address</code> y <code>city</code>.</td></tr></tbody></table>
+<p>Sin <code>method</code> ni <code>currency</code>, la orden se crea en guaraníes si el producto tiene ese precio y en dólares si no.</p>
+<div class="code"><div class="code-head"><span data-tab>cURL</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="cURL"><code>curl -X POST https://paynext.com.py/api/v1/orders \
+  -H "Authorization: Bearer $PAYNEXT_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "commerce_id": "482913",
+    "method": "transfer",
+    "product_id": "100001",
+    "variant_id": "482913",
+    "quantity": 2,
+    "reference": "PED-10434"
+  }'</code></pre></div>
+<p>El comprador ve su compra en la página de Paynext cuando el pago se verifica. Tu servidor la recibe al consultar la orden:</p>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{
+  "id": "ord_10434",
+  "commerce_id": "482913",
+  "status": "verified",
+  "amount": 80000,
+  "product": { "id": "100001", "name": "Licencia Pro · 7 días", "variant_id": "482913", "quantity": 2 },
+  "delivery": { "type": "license", "licenses": ["AAAA-1111", "BBBB-2222"], "pending": false }
+}</code></pre></div>
+<p>Según el tipo, <code>delivery</code> trae <code>licenses</code>, <code>url</code> o <code>content</code>. <code>pending</code> en <code>true</code> indica que faltaron licencias y tenés que enviarlas vos. El webhook no incluye estos datos: cuando llegue <code>order.verified</code>, consultá la orden.</p>
+<p>El stock se descuenta al verificarse el pago, no al crear la orden.</p>
+</section><section id="pagina-de-pago"><h2>Página de pago</h2>
+<p>Redirigí al comprador a <code>checkout_url</code>. Con <code>transfer</code> elige su banco, transfiere y sube el comprobante. Con <code>binance</code> paga y carga el Order ID. La página no le pide correo.</p>
+<p>Si enviaste <code>return_url</code>, el botón «Volver al comercio» agrega <code>order_id</code>, <code>status</code> y <code>reference</code> a la dirección. Esos parámetros sirven para mostrar la pantalla correcta, <strong>no como prueba de pago</strong>: cualquiera puede escribirlos. Confirmá siempre con el webhook o consultando la orden.</p>
+</section><section id="consultar-ordenes"><h2>Consultar órdenes</h2>
+<p><code>GET /orders/{id}</code> devuelve una orden, por ejemplo <code>/orders/ord_10432</code>.</p>
+<p><code>GET /orders</code> devuelve <code>{ "data": [ … ] }</code>, de la más reciente a la más antigua.</p>
+<table><thead><tr><th>Parámetro</th><th>Detalle</th></tr></thead><tbody><tr><td data-label="Parámetro"><code>limit</code></td><td data-label="Detalle">De 1 a 100. Por defecto 20.</td></tr><tr><td data-label="Parámetro"><code>status</code></td><td data-label="Detalle"><code>pending</code>, <code>review</code>, <code>verified</code>, <code>rejected</code> o <code>expired</code>.</td></tr><tr><td data-label="Parámetro"><code>reference</code></td><td data-label="Detalle">Tu número de pedido.</td></tr></tbody></table>
+<p>Cuando la orden está <code>verified</code> o <code>review</code>, incluye el pago:</p>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>"payment": {
+  "method": "transfer",
+  "bank_reference": "482139070012",
+  "verified_at": "2026-12-19T21:56:12+00:00"
+}</code></pre></div>
+<p><code>bank_reference</code> es el número de operación del banco o el Order ID de Binance.</p>
+</section><section id="estados-de-una-orden"><h2>Estados de una orden</h2>
+<table><thead><tr><th>Estado</th><th>Significado</th><th>Qué hacer</th></tr></thead><tbody><tr><td data-label="Estado"><code>pending</code></td><td data-label="Significado">Esperando el pago.</td><td data-label="Qué hacer">Esperar.</td></tr><tr><td data-label="Estado"><code>verified</code></td><td data-label="Significado">Pago confirmado.</td><td data-label="Qué hacer">Entregar el pedido.</td></tr><tr><td data-label="Estado"><code>review</code></td><td data-label="Significado">Llegó un pago que no coincide del todo, o llegó tarde.</td><td data-label="Qué hacer">No entregar. Se resuelve a mano en el panel.</td></tr><tr><td data-label="Estado"><code>rejected</code></td><td data-label="Significado">El pago fue rechazado.</td><td data-label="Qué hacer">No entregar.</td></tr><tr><td data-label="Estado"><code>expired</code></td><td data-label="Significado">Venció o el comprador canceló.</td><td data-label="Qué hacer">Crear otra orden si quiere pagar.</td></tr></tbody></table>
+<p>Una orden <code>expired</code> todavía puede pasar a <code>review</code> o <code>verified</code> si el pago llega después. Respetá siempre el último estado.</p>
+</section><section id="webhooks"><h2>Webhooks</h2>
+<p>Configurá la dirección y los eventos en el panel, en <strong>Webhook</strong>. La dirección tiene que ser https y pública. Paynext envía un <code>POST</code> con JSON y espera una respuesta <code>2xx</code> en menos de 10 segundos, sin redirecciones. Si no la recibe, reintenta al minuto, a los 5 minutos y a los 30 minutos.</p>
+<table><thead><tr><th>Evento</th><th>Cuándo</th></tr></thead><tbody><tr><td data-label="Evento"><code>order.created</code></td><td data-label="Cuándo">Se creó la orden.</td></tr><tr><td data-label="Evento"><code>order.paid</code></td><td data-label="Cuándo">Se detectó un pago. Llega junto con <code>order.verified</code> u <code>order.review</code>.</td></tr><tr><td data-label="Evento"><code>order.verified</code></td><td data-label="Cuándo">El pago está confirmado.</td></tr><tr><td data-label="Evento"><code>order.review</code></td><td data-label="Cuándo">El pago requiere revisión manual.</td></tr><tr><td data-label="Evento"><code>order.rejected</code></td><td data-label="Cuándo">El pago fue rechazado.</td></tr><tr><td data-label="Evento"><code>order.expired</code></td><td data-label="Cuándo">La orden venció o se canceló.</td></tr></tbody></table>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{
+  "id": "evt_6f1c2a9be0d34c1f9a7b5d2e8c4f0a11",
+  "type": "order.verified",
+  "created_at": "2026-12-19T21:56:12+00:00",
+  "data": {
+    "order_id": "ord_10432",
+    "commerce_id": "482913",
+    "status": "verified",
+    "reference": "PED-10432",
+    "amount": 289000,
+    "currency": "PYG",
+    "payment": {
+      "method": "transfer",
+      "bank_reference": "482139070012",
+      "verified_at": "2026-12-19T21:56:12+00:00"
+    }
+  }
+}</code></pre></div>
+<p>Un evento puede llegar más de una vez. Guardá el <code>id</code> y no proceses dos veces el mismo. Para entregar, usá <code>order.verified</code> y comprobá que <code>amount</code> y <code>currency</code> sean los de tu pedido.</p>
+</section><section id="firma-de-los-webhooks"><h2>Firma de los webhooks</h2>
+<p>Cada envío lleva el encabezado <code>Paynext-Signature</code>: el HMAC-SHA256 en hexadecimal del cuerpo sin modificar, calculado con el secreto de firma que muestra el panel. El encabezado <code>Paynext-Event-Id</code> repite el <code>id</code> del evento.</p>
+<div class="code"><div class="code-head"><span data-tab>Node.js</span><span data-tab>PHP</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="Node.js"><code>import crypto from "node:crypto";
+import express from "express";
+
+const app = express();
+
+app.post("/webhooks/paynext", express.raw({ type: "application/json" }), (req, res) =&gt; {
+  const expected = crypto.createHmac("sha256", process.env.PAYNEXT_WEBHOOK_SECRET).update(req.body).digest("hex");
+  const received = req.get("Paynext-Signature") || "";
+  const valid = received.length === expected.length &amp;&amp;
+    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+  if (!valid) return res.sendStatus(401);
+
+  const event = JSON.parse(req.body);
+  if (event.type === "order.verified") {
+    // Buscá el pedido por event.data.reference, comprobá monto y moneda, y entregalo una sola vez.
+  }
+  res.sendStatus(200);
+});</code></pre><pre data-lang="PHP"><code>$body = file_get_contents("php://input");
+$expected = hash_hmac("sha256", $body, getenv("PAYNEXT_WEBHOOK_SECRET"));
+if (!hash_equals($expected, $_SERVER["HTTP_PAYNEXT_SIGNATURE"] ?? "")) {
+  http_response_code(401);
+  exit;
+}
+$event = json_decode($body, true);
+// Si $event["type"] es "order.verified", entregá el pedido una sola vez.
+http_response_code(200);</code></pre></div>
+</section><section id="errores"><h2>Errores</h2>
+<p>Todos los errores tienen esta forma. <code>param</code> indica el campo cuando corresponde.</p>
+<div class="code"><div class="code-head"><span data-tab>JSON</span><button type="button" data-copy hidden>Copiar</button></div><pre data-lang="JSON"><code>{ "error": { "type": "invalid_request", "message": "amount debe ser un número.", "param": "amount" } }</code></pre></div>
+<table><thead><tr><th>Código</th><th><code>type</code></th><th>Causa</th></tr></thead><tbody><tr><td data-label="Código">400</td><td data-label="type"><code>invalid_request</code></td><td data-label="Causa">Un campo falta o no es válido.</td></tr><tr><td data-label="Código">400</td><td data-label="type"><code>method_unavailable</code></td><td data-label="Causa">Tu comercio no tiene habilitado ese medio de pago.</td></tr><tr><td data-label="Código">401</td><td data-label="type"><code>unauthorized</code></td><td data-label="Causa">Clave ausente, inválida o revocada.</td></tr><tr><td data-label="Código">403</td><td data-label="type"><code>merchant_inactive</code></td><td data-label="Causa">El comercio está en revisión, en pausa o suspendido.</td></tr><tr><td data-label="Código">403</td><td data-label="type"><code>ip_not_allowed</code></td><td data-label="Causa">La solicitud llegó desde una IP que no está en tu lista. El mensaje indica cuál.</td></tr><tr><td data-label="Código">403</td><td data-label="type"><code>quota_exceeded</code></td><td data-label="Causa">Se completó el cupo del mes del plan para ese medio y la cuenta no tiene créditos.</td></tr><tr><td data-label="Código">404</td><td data-label="type"><code>not_found</code></td><td data-label="Causa">La orden, el producto o la ruta no existe.</td></tr><tr><td data-label="Código">405</td><td data-label="type"><code>not_found</code></td><td data-label="Causa">Método HTTP no disponible en esa ruta.</td></tr><tr><td data-label="Código">409</td><td data-label="type"><code>out_of_stock</code></td><td data-label="Causa">No hay stock o licencias suficientes.</td></tr><tr><td data-label="Código">409</td><td data-label="type"><code>reference_in_use</code></td><td data-label="Causa">Ya hay una orden abierta con esa <code>reference</code>.</td></tr><tr><td data-label="Código">429</td><td data-label="type"><code>rate_limited</code></td><td data-label="Causa">Más de 60 solicitudes en un minuto. Esperá lo que indica <code>Retry-After</code>.</td></tr><tr><td data-label="Código">500</td><td data-label="type"><code>server_error</code></td><td data-label="Causa">Error de Paynext. Reintentá con espera.</td></tr></tbody></table>
+</section><section id="instrucciones-para-asistentes-de-ia"><h2>Instrucciones para asistentes de IA</h2>
+<p>Si estás integrando Paynext en una tienda:</p>
+<ul><li>Creá las órdenes en el servidor. La clave secreta va en una variable de entorno, nunca en el código ni en el navegador.</li><li>Calculá el monto en el servidor a partir del pedido. No aceptes el monto que envía el navegador.</li><li>Si el producto está cargado en Paynext, enviá <code>product_id</code> (y <code>variant_id</code>, <code>quantity</code>) sin <code>amount</code>.</li><li>Enviá <code>method</code> según lo que elija el comprador: <code>transfer</code> con monto en guaraníes o <code>binance</code> con monto en dólares. No hay conversión automática.</li><li>Guardá el <code>id</code> de la orden junto al pedido y usá tu número de pedido como <code>reference</code>.</li><li>Verificá la firma de cada webhook sobre el cuerpo sin modificar y procesá cada evento una sola vez.</li><li>Marcá el pedido como pagado solo con <code>status</code> igual a <code>verified</code>. Nunca por los parámetros de <code>return_url</code>.</li><li>No hay entorno de pruebas: cada orden es real. Probá con montos pequeños y no inventes endpoints ni campos que no figuren acá.</li></ul>
+</section>
+    </main>
+  </div>
+
+  <script src="../assets/js/docs.js" defer></script>
+</body>
+</html>
