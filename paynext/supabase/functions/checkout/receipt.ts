@@ -105,14 +105,14 @@ export function accountCompatible(visible: string | null, merchantNumber: string
 
 /**
  * Patrón de la cuenta de origen tal como la muestra el comprobante: dígitos visibles y "*" por tramo oculto.
- * Sin asteriscos solo vale si es una cuenta completa (6+ dígitos); unos pocos dígitos sueltos son ambiguos.
+ * Sin asteriscos vale si son 4+ dígitos (hay cuentas completas cortas, p. ej. Vaquita/Finlatina con 5); la base exige igualdad exacta con el aviso, así que unos dígitos cortados no aprueban solos.
  */
 export function deriveIdentifier(visible: string | null): string | null {
   if (!visible) return null;
   const p = visible.replace(/[•·●*xX#_]+/g, "*").replace(/[^0-9*]/g, "").replace(/\*+/g, "*");
   const nd = p.replace(/\*/g, "").length;
   if (nd < 2 || p.length > 40) return null;
-  if (!p.includes("*") && nd < 6) return null;
+  if (!p.includes("*") && nd < 4) return null;
   return p;
 }
 
