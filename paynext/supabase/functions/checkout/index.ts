@@ -27,6 +27,7 @@ class Fail extends Error {
   constructor(public code: string, public status = 400) { super(code); }
 }
 
+const BINANCE_REGION = "sa-east-1";
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const TOKEN = /^[a-f0-9]{32,80}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -411,6 +412,15 @@ Deno.serve(async (req) => {
     const body = JSON.parse(raw);
     if (body && body.action !== "receipt" && raw.length > 4000) throw new Fail("bad_request");
     if (!body || typeof body !== "object") throw new Fail("bad_request");
+    // Binance rechaza (HTTP 451) las IP de varias regiones. La consulta se ejecuta siempre en São Paulo.
+    if (body.action === "binance" && Deno.env.get("SB_REGION") !== BINANCE_REGION && req.headers.get("x-relayed") !== "1") {
+      const r = await fetch(`${url}/functions/v1/checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-region": BINANCE_REGION, "x-relayed": "1", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
+        body: raw,
+      });
+      return new Response(await r.text(), { status: r.status, headers });
+    }
     return new Response(JSON.stringify(await handle(body, req)), { status: 200, headers });
   } catch (e) {
     if (e instanceof Fail) return new Response(JSON.stringify({ error: e.code }), { status: e.status, headers });
